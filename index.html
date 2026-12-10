@@ -152,9 +152,10 @@
 </main>
 
 <script>
-const HEDGE_BOOKS = ["williamhill_us","betmgm","draftkings","fanatics","espnbet","betrivers","hardrockbet","fliff","novig","kalshi","polymarket","prophetx"];
+const HEDGE_BOOKS = ["williamhill_us","betmgm","draftkings","fanatics","espnbet","betrivers","hardrockbet","fliff","novig","kalshi","polymarket","prophetx","pinnacle"];
 const SHARP_BOOKS = ["novig","polymarket","kalshi","prophetx"];
-const NAMES = {fanduel:"FanDuel",williamhill_us:"Caesars",betmgm:"BetMGM",draftkings:"DraftKings",fanatics:"Fanatics",espnbet:"theScore",betrivers:"BetRivers",hardrockbet:"Hard Rock",fliff:"Fliff",novig:"Novig",kalshi:"Kalshi",polymarket:"Polymarket",prophetx:"ProphetX"};
+const NAMES = {fanduel:"FanDuel",williamhill_us:"Caesars",betmgm:"BetMGM",draftkings:"DraftKings",fanatics:"Fanatics",espnbet:"theScore",betrivers:"BetRivers",hardrockbet:"Hard Rock",fliff:"Fliff",novig:"Novig",kalshi:"Kalshi",polymarket:"Polymarket",prophetx:"ProphetX",pinnacle:"Pinnacle"};
+const PINNACLE_WEIGHT = 0.5;   // Pinnacle counts for half the fair price; the other sharp books share the rest
 const SPORT_LABEL = {basketball_nba:"NBA",americanfootball_nfl:"NFL",icehockey_nhl:"NHL",basketball_ncaab:"NCAAB",americanfootball_ncaaf:"NCAAF"};
 const $ = id => document.getElementById(id);
 
@@ -237,10 +238,17 @@ function fairProb(byBook, mkt, o, opp, promoKey) {
     const ia = 1/amToDec(a.price), ic = 1/amToDec(c.price);
     pairs.push({ k, p: ia / (ia + ic) });
   }
+  const pin = pairs.find(x => x.k === "pinnacle");
   const sharp = pairs.filter(x => SHARP_BOOKS.includes(x.k));
-  const use = sharp.length ? sharp : pairs;
-  if (use.length < (sharp.length ? 1 : 2)) return null;
-  return { p: use.reduce((s, x) => s + x.p, 0) / use.length, src: sharp.length ? use.map(x => NAMES[x.k]).join("/") : `${use.length}-book avg` };
+  const others = pin ? sharp : (sharp.length ? sharp : pairs.filter(x => x.k !== "pinnacle"));
+  const avg = a => a.reduce((s, x) => s + x.p, 0) / a.length;
+  if (pin) {
+    if (!others.length) return { p: pin.p, src: "Pinnacle" };
+    return { p: PINNACLE_WEIGHT * pin.p + (1 - PINNACLE_WEIGHT) * avg(others),
+             src: `Pinnacle 50% + ${others.map(x => NAMES[x.k]).join("/")}` };
+  }
+  if (others.length < (sharp.length ? 1 : 2)) return null;
+  return { p: avg(others), src: sharp.length ? others.map(x => NAMES[x.k]).join("/") : `${others.length}-book avg` };
 }
 
 // ---------- scan
