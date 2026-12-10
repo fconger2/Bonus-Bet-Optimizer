@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bonus Bet Optimizer</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#9aa3b2; --accent:#3b82f6; --good:#22c55e; --warn:#f59e0b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  label { display:block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select { width:100%; padding: 9px 10px; border-radius: 8px; border:1px solid var(--line); background:#0f1218; color:var(--text); font-size: 15px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border:1px solid var(--line); border-radius:999px; font-size:13px; cursor:pointer; user-select:none; }
+  .chip input { width:auto; margin:0; }
+  button { background: var(--accent); color:#fff; border:0; border-radius:10px; padding: 12px 16px; font-size: 16px; font-weight:600; width:100%; cursor:pointer; }
+  button:disabled { opacity:.6; }
+  .row2 { display:flex; gap:10px; }
+  .row2 > * { flex:1; }
+  .status { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .verdict { border-left: 4px solid var(--good); }
+  .verdict b { color: var(--good); }
+  .opt { border-top: 1px solid var(--line); padding: 10px 0; }
+  .opt:first-child { border-top: 0; }
+  .opt .top { display:flex; justify-content:space-between; gap:8px; font-weight:600; }
+  .opt .val { color: var(--good); white-space:nowrap; }
+  .opt .meta { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .opt .bets { font-size: 14px; margin-top: 6px; line-height: 1.5; }
+  .tag { font-size:11px; padding:2px 6px; border-radius:6px; background:#243049; color:#9cc0ff; margin-left:6px; font-weight:500; }
+  details summary { cursor:pointer; color: var(--muted); font-size: 13px; }
+  .small { font-size: 12px; color: var(--muted); }
+  .calcout { margin-top:10px; font-size:15px; line-height:1.6; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Bonus Bet Optimizer</h1>
+  <div class="sub">Finds the best way to use a bonus bet or profit boost: lock it in with a hedge, or let it ride on a +EV price.</div>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label>Promo</label>
+        <select id="mode">
+          <option value="bonus">Bonus bet</option>
+          <option value="boost">Profit boost</option>
+        </select>
+      </div>
+      <div>
+        <label id="amtLabel">Bonus amount ($)</label>
+        <input id="amount" type="number" value="20" min="1" step="1">
+      </div>
+      <div id="pctWrap" style="display:none">
+        <label>Boost %</label>
+        <input id="pct" type="number" value="100" min="1" step="5">
+      </div>
+      <div>
+        <label>Promo book</label>
+        <select id="book">
+          <option value="fanduel">FanDuel</option>
+          <option value="fanatics">Fanatics</option>
+          <option value="betmgm">BetMGM</option>
+          <option value="williamhill_us">Caesars</option>
+          <option value="draftkings">DraftKings</option>
+          <option value="espnbet">theScore/ESPN</option>
+          <option value="betrivers">BetRivers</option>
+        </select>
+      </div>
+      <div>
+        <label>Games starting within</label>
+        <select id="hours">
+          <option value="12">12 hours</option>
+          <option value="24">24 hours</option>
+          <option value="48" selected>48 hours</option>
+          <option value="96">4 days</option>
+        </select>
+      </div>
+    </div>
+
+    <div style="margin-top:12px">
+      <label>Sports</label>
+      <div class="chips" id="sports">
+        <label class="chip"><input type="checkbox" value="basketball_nba" checked>NBA</label>
+        <label class="chip"><input type="checkbox" value="americanfootball_nfl" checked>NFL</label>
+        <label class="chip"><input type="checkbox" value="icehockey_nhl" checked>NHL</label>
+        <label class="chip"><input type="checkbox" value="basketball_ncaab" checked>NCAAB</label>
+        <label class="chip"><input type="checkbox" value="americanfootball_ncaaf">NCAAF</label>
+      </div>
+    </div>
+
+    <div style="margin-top:12px">
+      <label>Markets</label>
+      <div class="chips" id="markets">
+        <label class="chip"><input type="checkbox" value="h2h" checked>Moneyline</label>
+        <label class="chip"><input type="checkbox" value="spreads">Spreads</label>
+        <label class="chip"><input type="checkbox" value="totals">Totals</label>
+      </div>
+    </div>
+
+    <details style="margin-top:12px">
+      <summary>Settings</summary>
+      <div class="grid" style="margin-top:10px">
+        <div><label>Odds API key (saved in this browser only)</label><input id="apikey" type="password" placeholder="paste once"></div>
+        <div><label>Max hedge stake ($, 0 = no limit)</label><input id="maxHedge" type="number" value="0" min="0"></div>
+        <div><label>Shortest promo price</label><input id="minOdds" value="+100"></div>
+        <div><label>Longest promo price</label><input id="maxOdds" value="+1500"></div>
+        <div><label>Proxy URL (optional, leave blank)</label><input id="proxyUrl" placeholder="https://..."></div>
+      </div>
+      <div class="small" style="margin-top:8px">Hedge books: Caesars, BetMGM, DraftKings, Fanatics, theScore, BetRivers, Hard Rock, Fliff, Novig, Kalshi, Polymarket, ProphetX. Fair prices come from Novig / Polymarket / Kalshi / ProphetX when listed, otherwise the no-vig average of all books. Courtside isn't on The Odds API, so use the calculator below for it.</div>
+    </details>
+
+    <div style="margin-top:14px"><button id="scan">Scan</button></div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div id="results"></div>
+
+  <div class="card">
+    <b>Manual hedge calculator</b> <span class="small">(for Courtside or any price you see)</span>
+    <div class="grid" style="margin-top:10px">
+      <div><label>Promo side price</label><input id="cPromo" placeholder="+480"></div>
+      <div><label>Hedge side price</label><input id="cHedge" placeholder="-586"></div>
+    </div>
+    <div class="calcout" id="calcOut"></div>
+  </div>
+
+  <div class="small">Uses the promo type and amount set above. Always check both prices in the apps before betting.</div>
+</main>
+
+<script>
+const HEDGE_BOOKS = ["williamhill_us","betmgm","draftkings","fanatics","espnbet","betrivers","hardrockbet","fliff","novig","kalshi","polymarket","prophetx"];
+const SHARP_BOOKS = ["novig","polymarket","kalshi","prophetx"];
+const NAMES = {fanduel:"FanDuel",williamhill_us:"Caesars",betmgm:"BetMGM",draftkings:"DraftKings",fanatics:"Fanatics",espnbet:"theScore",betrivers:"BetRivers",hardrockbet:"Hard Rock",fliff:"Fliff",novig:"Novig",kalshi:"Kalshi",polymarket:"Polymarket",prophetx:"ProphetX"};
+const SPORT_LABEL = {basketball_nba:"NBA",americanfootball_nfl:"NFL",icehockey_nhl:"NHL",basketball_ncaab:"NCAAB",americanfootball_ncaaf:"NCAAF"};
+const $ = id => document.getElementById(id);
+
+// ---------- odds math
+const amToDec = a => { a = parseFloat(a); return a > 0 ? 1 + a/100 : 1 + 100/Math.abs(a); };
+const decToAm = d => d >= 2 ? "+" + Math.round((d-1)*100) : String(Math.round(-100/(d-1)));
+const fmtAm = p => { p = Math.round(parseFloat(p)); return p > 0 ? "+" + p : String(p); };
+const money = x => "$" + x.toFixed(2);
+
+function promoReturn(mode, stake, d1, pct) {
+  const profit = stake * (d1 - 1);
+  if (mode === "boost") return { payout: stake + profit * (1 + pct/100), cost: stake };
+  return { payout: profit, cost: 0 };              // bonus bet: profit only
+}
+function hedgeMath(mode, stake, d1, d2, pct) {
+  const { payout, cost } = promoReturn(mode, stake, d1, pct);
+  const hedge = payout / d2;
+  return { hedge, payout, locked: payout - cost - hedge };
+}
+function rideEV(mode, stake, d1, pct, p) {
+  const { payout, cost } = promoReturn(mode, stake, d1, pct);
+  return p * payout - cost;                         // expected profit vs. not betting
+}
+
+// ---------- settings persistence
+const SAVE_KEYS = ["mode","amount","pct","book","hours","maxHedge","minOdds","maxOdds","proxyUrl"];
+function load() {
+  try {
+    $("apikey").value = localStorage.getItem("oddsApiKey") || "";
+    const s = JSON.parse(localStorage.getItem("bonusOptSettings") || "{}");
+    SAVE_KEYS.forEach(k => { if (s[k] !== undefined) $(k).value = s[k]; });
+    if (s.sports) document.querySelectorAll("#sports input").forEach(i => i.checked = s.sports.includes(i.value));
+    if (s.markets) document.querySelectorAll("#markets input").forEach(i => i.checked = s.markets.includes(i.value));
+  } catch (e) {}
+  syncMode();
+}
+function save() {
+  try {
+    localStorage.setItem("oddsApiKey", $("apikey").value.trim());
+    const s = {}; SAVE_KEYS.forEach(k => s[k] = $(k).value);
+    s.sports = checked("sports"); s.markets = checked("markets");
+    localStorage.setItem("bonusOptSettings", JSON.stringify(s));
+  } catch (e) {}
+}
+const checked = id => [...document.querySelectorAll(`#${id} input:checked`)].map(i => i.value);
+function syncMode() {
+  const boost = $("mode").value === "boost";
+  $("pctWrap").style.display = boost ? "" : "none";
+  $("amtLabel").textContent = boost ? "Max wager ($)" : "Bonus amount ($)";
+  calc();
+}
+
+// ---------- matching outcomes
+const okey = o => o.name + "|" + (o.point ?? "");
+function opposite(mkt, o, outcomes) {
+  const others = outcomes.filter(x => okey(x) !== okey(o));
+  if (mkt === "h2h") return others.length === 1 ? others[0] : null;
+  if (mkt === "spreads") return others.find(x => x.point != null && o.point != null && Math.abs(x.point + o.point) < 1e-9) || null;
+  if (mkt === "totals") return others.find(x => x.point === o.point && x.name !== o.name) || null;
+  return null;
+}
+function label(mkt, o) {
+  if (mkt === "h2h") return `${o.name} ML`;
+  if (mkt === "spreads") return `${o.name} ${o.point > 0 ? "+" : ""}${o.point}`;
+  return `${o.name} ${o.point}`;
+}
+function findOutcome(book, mkt, target) {
+  const m = (book.markets || []).find(x => x.key === mkt);
+  return m ? m.outcomes.find(x => okey(x) === okey(target)) : null;
+}
+
+// fair win probability for outcome o (vs its opposite) from sharp books, else consensus
+function fairProb(byBook, mkt, o, opp, promoKey) {
+  const pairs = [];
+  for (const [k, b] of Object.entries(byBook)) {
+    if (k === promoKey) continue;
+    const a = findOutcome(b, mkt, o), c = findOutcome(b, mkt, opp);
+    if (!a || !c) continue;
+    const ia = 1/amToDec(a.price), ic = 1/amToDec(c.price);
+    pairs.push({ k, p: ia / (ia + ic) });
+  }
+  const sharp = pairs.filter(x => SHARP_BOOKS.includes(x.k));
+  const use = sharp.length ? sharp : pairs;
+  if (use.length < (sharp.length ? 1 : 2)) return null;
+  return { p: use.reduce((s, x) => s + x.p, 0) / use.length, src: sharp.length ? use.map(x => NAMES[x.k]).join("/") : `${use.length}-book avg` };
+}
+
+// ---------- scan
+async function scan() {
+  save();
+  const key = $("apikey").value.trim();
+  if (!key) { $("status").textContent = "Open Settings and paste your Odds API key first."; return; }
+  const mode = $("mode").value, amount = parseFloat($("amount").value), pct = parseFloat($("pct").value) || 100;
+  const promoKey = $("book").value, hours = parseFloat($("hours").value);
+  const maxHedge = parseFloat($("maxHedge").value) || 0;
+  const minD = amToDec($("minOdds").value), maxD = amToDec($("maxOdds").value);
+  const sports = checked("sports"), markets = checked("markets");
+  if (!sports.length || !markets.length) { $("status").textContent = "Pick at least one sport and one market."; return; }
+
+  const books = [promoKey, ...HEDGE_BOOKS.filter(b => b !== promoKey)];
+  $("scan").disabled = true; $("results").innerHTML = "";
+  const now = Date.now(), cutoff = now + hours * 3600e3;
+  let used = 0, left = "?", hedges = [], rides = [], errors = [];
+
+  for (const sport of sports) {
+    $("status").textContent = `Scanning ${SPORT_LABEL[sport] || sport}...`;
+    const proxy = ($("proxyUrl").value || "").trim().replace(/\/$/, "");
+    const base = proxy || (location.port === "8765" ? "/api" : "https://api.the-odds-api.com");
+    const url = `${base}/v4/sports/${sport}/odds?` + new URLSearchParams({
+      apiKey: key, bookmakers: books.join(","), markets: markets.join(","), oddsFormat: "american", dateFormat: "iso" });
+    let events = [];
+    try {
+      const r = await fetch(url);
+      used += parseInt(r.headers.get("x-requests-last") || "0", 10) || 0;
+      left = r.headers.get("x-requests-remaining") || left;
+      if (!r.ok) { errors.push(`${SPORT_LABEL[sport]}: ${r.status} ${(await r.text()).slice(0,120)}`); continue; }
+      events = await r.json();
+    } catch (e) {
+      errors.push(`${SPORT_LABEL[sport]}: ${e.message}`);
+      continue;
+    }
+
+    for (const ev of events) {
+      const start = Date.parse(ev.commence_time);
+      if (start <= now || start > cutoff) continue;
+      const byBook = {}; (ev.bookmakers || []).forEach(b => byBook[b.key] = b);
+      const promo = byBook[promoKey]; if (!promo) continue;
+      const game = `${ev.away_team} @ ${ev.home_team}`;
+      const when = new Date(start).toLocaleString([], { weekday:"short", hour:"numeric", minute:"2-digit" });
+
+      for (const pm of promo.markets) {
+        for (const o of pm.outcomes) {
+          const d1 = amToDec(o.price);
+          if (d1 < minD || d1 > maxD) continue;
+          const opp = opposite(pm.key, o, pm.outcomes); if (!opp) continue;
+          const base = { sport: SPORT_LABEL[sport] || sport, game, when, side: label(pm.key, o), price: o.price, d1 };
+
+          // best hedge price on the opposite side
+          let best = null;
+          for (const [k, b] of Object.entries(byBook)) {
+            if (k === promoKey) continue;
+            const h = findOutcome(b, pm.key, opp);
+            if (h && (!best || amToDec(h.price) > best.d2)) best = { k, d2: amToDec(h.price), h };
+          }
+          if (best) {
+            const m = hedgeMath(mode, amount, d1, best.d2, pct);
+            if (!maxHedge || m.hedge <= maxHedge)
+              hedges.push({ ...base, ...m, hBook: NAMES[best.k] || best.k, hSide: label(pm.key, best.h), hPrice: best.h.price });
+          }
+
+          // ride EV from fair probability
+          const f = fairProb(byBook, pm.key, o, opp, promoKey);
+          if (f) {
+            const ev = rideEV(mode, amount, d1, pct, f.p);
+            const { payout } = promoReturn(mode, amount, d1, pct);
+            rides.push({ ...base, ev, p: f.p, src: f.src, payout, fair: decToAm(1 / f.p) });
+          }
+        }
+      }
+    }
+  }
+
+  hedges.sort((a, b) => b.locked - a.locked);
+  rides.sort((a, b) => b.ev - a.ev);
+  render(mode, amount, pct, hedges.slice(0, 5), rides.slice(0, 5));
+  $("status").textContent = `Credits used: ${used} · remaining: ${left}` + (errors.length ? ` · issues: ${errors.join(" | ")}` : "");
+  $("scan").disabled = false;
+}
+
+function render(mode, amount, pct, hedges, rides) {
+  const boostTxt = p => mode === "boost" ? ` <span class="small">(boosted ${decToAm(1 + (amToDec(p) - 1) * (1 + pct/100))})</span>` : "";
+  let html = "";
+  if (!hedges.length && !rides.length) {
+    $("results").innerHTML = `<div class="card">No options found. Try more sports, a longer window, or add spreads/totals.</div>`;
+    return;
+  }
+  const h = hedges[0], r = rides[0];
+  if (h || r) {
+    let v;
+    if (h && (!r || h.locked >= r.ev - 0.5)) v = `<b>Hedge it.</b> Locking ${money(h.locked)} on ${h.side} is as good as riding anything (best ride EV ${r ? money(r.ev) : "n/a"}).`;
+    else v = `<b>Ride is worth more on average.</b> Best ride EV ${money(r.ev)} vs best lock ${h ? money(h.locked) : "n/a"}. It hits ${Math.round(r.p*100)}% of the time, so hedge instead if you want guaranteed money.`;
+    html += `<div class="card verdict">${v}</div>`;
+  }
+  if (hedges.length) {
+    html += `<div class="card"><b>Best to hedge</b> <span class="small">guaranteed profit</span>`;
+    hedges.forEach(x => html += `
+      <div class="opt"><div class="top"><span>${x.side}</span><span class="val">${money(x.locked)} locked</span></div>
+      <div class="meta">${x.sport} · ${x.game} · ${x.when}</div>
+      <div class="bets">${NAMES[$("book").value]}: ${x.side} ${fmtAm(x.price)}${boostTxt(x.price)} · ${money(amount)} → pays ${money(x.payout)}<br>
+      ${x.hBook}: ${x.hSide} ${fmtAm(x.hPrice)} · bet <b>${money(x.hedge)}</b></div></div>`);
+    html += `</div>`;
+  }
+  if (rides.length) {
+    html += `<div class="card"><b>Best to ride</b> <span class="small">expected value, no hedge</span>`;
+    rides.forEach(x => html += `
+      <div class="opt"><div class="top"><span>${x.side} ${fmtAm(x.price)}${boostTxt(x.price)}</span><span class="val">EV ${money(x.ev)}</span></div>
+      <div class="meta">${x.sport} · ${x.game} · ${x.when}</div>
+      <div class="bets">Hits ${(x.p*100).toFixed(1)}% · pays ${money(x.payout)} · fair ${x.fair}<span class="tag">${x.src}</span></div></div>`);
+    html += `</div>`;
+  }
+  $("results").innerHTML = html;
+}
+
+// ---------- manual calculator
+function calc() {
+  const a = $("cPromo").value.trim(), b = $("cHedge").value.trim();
+  if (!a || !b || isNaN(parseFloat(a)) || isNaN(parseFloat(b))) { $("calcOut").innerHTML = ""; return; }
+  const mode = $("mode").value, amount = parseFloat($("amount").value), pct = parseFloat($("pct").value) || 100;
+  const m = hedgeMath(mode, amount, amToDec(a), amToDec(b), pct);
+  const bt = mode === "boost" ? ` (boosted ${decToAm(1 + (amToDec(a) - 1) * (1 + pct/100))})` : "";
+  $("calcOut").innerHTML = `Promo: ${money(amount)} at ${fmtAm(a)}${bt} → pays ${money(m.payout)}<br>
+    Hedge at ${fmtAm(b)}: bet <b>${money(m.hedge)}</b><br>
+    Locked: <b style="color:var(--good)">${money(m.locked)}</b> either way`;
+}
+
+["mode"].forEach(id => $(id).addEventListener("change", () => { syncMode(); save(); }));
+["amount","pct","cPromo","cHedge"].forEach(id => $(id).addEventListener("input", calc));
+$("scan").addEventListener("click", scan);
+load();
+</script>
+</body>
+</html>
