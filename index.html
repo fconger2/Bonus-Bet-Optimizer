@@ -102,6 +102,25 @@
       </div>
     </div>
 
+    <div style="margin-top:12px">
+      <label>My books (hedges only use these)</label>
+      <div class="chips" id="mybooks">
+        <label class="chip"><input type="checkbox" value="williamhill_us" checked>Caesars</label>
+        <label class="chip"><input type="checkbox" value="novig" checked>Novig</label>
+        <label class="chip"><input type="checkbox" value="kalshi" checked>Kalshi</label>
+        <label class="chip"><input type="checkbox" value="fanatics">Fanatics</label>
+        <label class="chip"><input type="checkbox" value="betmgm">BetMGM</label>
+        <label class="chip"><input type="checkbox" value="espnbet">theScore</label>
+        <label class="chip"><input type="checkbox" value="betrivers">BetRivers</label>
+        <label class="chip"><input type="checkbox" value="hardrockbet">Hard Rock</label>
+        <label class="chip"><input type="checkbox" value="fliff">Fliff</label>
+        <label class="chip"><input type="checkbox" value="draftkings">DraftKings</label>
+        <label class="chip"><input type="checkbox" value="polymarket">Polymarket</label>
+        <label class="chip"><input type="checkbox" value="prophetx">ProphetX</label>
+      </div>
+      <div class="small" style="margin-top:4px">Fair prices for the ride list still use every book, so EV stays accurate.</div>
+    </div>
+
     <details style="margin-top:12px">
       <summary>Settings</summary>
       <div class="grid" style="margin-top:10px">
@@ -111,7 +130,7 @@
         <div><label>Longest promo price</label><input id="maxOdds" value="+1500"></div>
         <div><label>Proxy URL (optional, leave blank)</label><input id="proxyUrl" placeholder="https://..."></div>
       </div>
-      <div class="small" style="margin-top:8px">Hedge books: Caesars, BetMGM, DraftKings, Fanatics, theScore, BetRivers, Hard Rock, Fliff, Novig, Kalshi, Polymarket, ProphetX. Fair prices come from Novig / Polymarket / Kalshi / ProphetX when listed, otherwise the no-vig average of all books. Courtside isn't on The Odds API, so use the calculator below for it.</div>
+      <div class="small" style="margin-top:8px">Odds are pulled from every book on the list above; hedges only suggest the ones you tick under My books. Fair prices come from Novig / Polymarket / Kalshi / ProphetX when listed, otherwise the no-vig average of all books. Courtside isn't on The Odds API, so use the calculator below for it.</div>
     </details>
 
     <div style="margin-top:14px"><button id="scan">Scan</button></div>
@@ -169,6 +188,7 @@ function load() {
     SAVE_KEYS.forEach(k => { if (s[k] !== undefined) $(k).value = s[k]; });
     if (s.sports) document.querySelectorAll("#sports input").forEach(i => i.checked = s.sports.includes(i.value));
     if (s.markets) document.querySelectorAll("#markets input").forEach(i => i.checked = s.markets.includes(i.value));
+    if (s.mybooks) document.querySelectorAll("#mybooks input").forEach(i => i.checked = s.mybooks.includes(i.value));
   } catch (e) {}
   syncMode();
 }
@@ -176,7 +196,7 @@ function save() {
   try {
     localStorage.setItem("oddsApiKey", $("apikey").value.trim());
     const s = {}; SAVE_KEYS.forEach(k => s[k] = $(k).value);
-    s.sports = checked("sports"); s.markets = checked("markets");
+    s.sports = checked("sports"); s.markets = checked("markets"); s.mybooks = checked("mybooks");
     localStorage.setItem("bonusOptSettings", JSON.stringify(s));
   } catch (e) {}
 }
@@ -232,7 +252,7 @@ async function scan() {
   const promoKey = $("book").value, hours = parseFloat($("hours").value);
   const maxHedge = parseFloat($("maxHedge").value) || 0;
   const minD = amToDec($("minOdds").value), maxD = amToDec($("maxOdds").value);
-  const sports = checked("sports"), markets = checked("markets");
+  const sports = checked("sports"), markets = checked("markets"), myBooks = checked("mybooks");
   if (!sports.length || !markets.length) { $("status").textContent = "Pick at least one sport and one market."; return; }
 
   const books = [promoKey, ...HEDGE_BOOKS.filter(b => b !== promoKey)];
@@ -276,7 +296,7 @@ async function scan() {
           // best hedge price on the opposite side
           let best = null;
           for (const [k, b] of Object.entries(byBook)) {
-            if (k === promoKey) continue;
+            if (k === promoKey || !myBooks.includes(k)) continue;
             const h = findOutcome(b, pm.key, opp);
             if (h && (!best || amToDec(h.price) > best.d2)) best = { k, d2: amToDec(h.price), h };
           }
