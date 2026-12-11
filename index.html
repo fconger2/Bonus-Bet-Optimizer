@@ -490,17 +490,18 @@ function addLeg(pre = {}) {
 }
 
 function legFair(data, leg) {
-  const two = {}, one = [];
+  const two = {}, same = [], opp = [];
   let nearest = null;
   for (const b of data.bookmakers || []) {
     const outs = [];
     for (const m of b.markets) for (const o of m.outcomes) if (samePlayer(leg.player, o.description)) outs.push(o);
     const at = outs.filter(o => o.point === leg.line);
-    const s = at.find(o => o.name === leg.side), opp = at.find(o => o.name !== leg.side);
-    if (s && opp) {
-      const a = 1/amToDec(s.price), c = 1/amToDec(opp.price);
-      two[b.key] = a / (a + c);
-    } else if (s) one.push({ k: b.key, p: 1/amToDec(s.price) });
+    const s = at.find(o => o.name === leg.side), c = at.find(o => o.name !== leg.side);
+    if (s && c) {
+      const a = 1/amToDec(s.price), z = 1/amToDec(c.price);
+      two[b.key] = a / (a + z);
+    } else if (s) same.push(1/amToDec(s.price));
+    else if (c) opp.push(1/amToDec(c.price));      // alt lines usually only list the Over
     for (const o of outs) if (o.point != null && (nearest == null || Math.abs(o.point - leg.line) < Math.abs(nearest - leg.line))) nearest = o.point;
   }
   const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
@@ -512,8 +513,11 @@ function legFair(data, leg) {
   if (sharp.length) return { p: avg(sharp), src: "Sharp books" };
   const all = Object.values(two);
   if (all.length) return { p: avg(all), src: `${all.length}-book avg` };
-  if (one.length) return { p: avg(one.map(x => x.p)) * 0.95, src: "one-sided, est." };
-  return { p: null, src: nearest != null ? `books have ${nearest}, not ${leg.line}` : "not listed" };
+  // one-sided prices: strip roughly 5% vig
+  if (same.length) return { p: Math.min(0.97, avg(same) / 1.05), src: `alt line, est. (${same.length} book${same.length > 1 ? "s" : ""})` };
+  if (opp.length) return { p: Math.max(0.03, 1 - avg(opp) / 1.05), src: `from the ${leg.side === "Under" ? "Over" : "Under"} price, est.` };
+  if (nearest == null) return { p: null, src: "player/stat not listed" };
+  return { p: null, src: `books have ${nearest}, not ${leg.line}` };
 }
 
 async function checkSlip() {
