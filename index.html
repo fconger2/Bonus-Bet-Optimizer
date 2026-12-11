@@ -454,7 +454,8 @@ function nameTokens(s) { return (s || "").toLowerCase().replace(/[^a-z\s]/g, " "
 function samePlayer(a, b) {
   const x = nameTokens(a), y = nameTokens(b);
   if (!x.length || !y.length) return false;
-  return x[x.length-1] === y[y.length-1] && x[0][0] === y[0][0];
+  if (x[x.length-1] !== y[y.length-1]) return false;
+  return x.length === 1 || x[0][0] === y[0][0];   // "Giddey" alone matches on last name
 }
 
 function addLeg(pre = {}) {
