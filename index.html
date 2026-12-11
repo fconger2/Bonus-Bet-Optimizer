@@ -57,6 +57,7 @@
         <select id="mode">
           <option value="bonus">Bonus bet</option>
           <option value="boost">Profit boost</option>
+          <option value="qual">Qualifying bet (cheapest hedge)</option>
         </select>
       </div>
       <div>
@@ -193,6 +194,7 @@ const money = x => "$" + x.toFixed(2);
 function promoReturn(mode, stake, d1, pct) {
   const profit = stake * (d1 - 1);
   if (mode === "boost") return { payout: stake + profit * (1 + pct/100), cost: stake };
+  if (mode === "qual") return { payout: stake + profit, cost: stake };   // plain cash bet, e.g. a promo qualifier
   return { payout: profit, cost: 0 };              // bonus bet: profit only
 }
 function hedgeMath(mode, stake, d1, d2, pct) {
@@ -230,7 +232,8 @@ const checked = id => [...document.querySelectorAll(`#${id} input:checked`)].map
 function syncMode() {
   const boost = $("mode").value === "boost";
   $("pctWrap").style.display = boost ? "" : "none";
-  $("amtLabel").textContent = boost ? "Max wager ($)" : "Bonus amount ($)";
+  const q = $("mode").value === "qual";
+  $("amtLabel").textContent = boost ? "Max wager ($)" : q ? "Bet amount ($)" : "Bonus amount ($)";
   calc();
 }
 
@@ -284,7 +287,7 @@ async function scan() {
   const mode = $("mode").value, amount = parseFloat($("amount").value), pct = parseFloat($("pct").value) || 100;
   const promoKey = $("book").value, hours = parseFloat($("hours").value);
   const maxHedge = parseFloat($("maxHedge").value) || 0;
-  const minD = amToDec($("minOdds").value), maxD = amToDec($("maxOdds").value);
+  const minD = amToDec(mode === "qual" ? "-200" : $("minOdds").value), maxD = amToDec(mode === "qual" ? "+300" : $("maxOdds").value);
   const sports = checked("sports"), markets = checked("markets"), myBooks = checked("mybooks");
   if (!sports.length || !markets.length) { $("status").textContent = "Pick at least one sport and one market."; return; }
 
@@ -340,7 +343,7 @@ async function scan() {
           }
 
           // ride EV from fair probability
-          const f = fairProb(byBook, pm.key, o, opp, promoKey);
+          const f = mode === "qual" ? null : fairProb(byBook, pm.key, o, opp, promoKey);
           if (f) {
             const ev = rideEV(mode, amount, d1, pct, f.p);
             const { payout } = promoReturn(mode, amount, d1, pct);
@@ -366,7 +369,9 @@ function render(mode, amount, pct, hedges, rides) {
     return;
   }
   const h = hedges[0], r = rides[0];
-  if (h || r) {
+  if (mode === "qual" && h) {
+    html += `<div class="card verdict"><b>Cheapest qualifier:</b> bet ${money(amount)} on ${h.side} and hedge ${money(h.hedge)} on ${h.hBook}. You ${h.locked >= 0 ? "lock " + money(h.locked) : "lose only " + money(-h.locked)} either way.</div>`;
+  } else if (h || r) {
     let v;
     if (h && (!r || h.locked >= r.ev - 0.5)) v = `<b>Hedge it.</b> Locking ${money(h.locked)} on ${h.side} is as good as riding anything (best ride EV ${r ? money(r.ev) : "n/a"}).`;
     else v = `<b>Ride is worth more on average.</b> Best ride EV ${money(r.ev)} vs best lock ${h ? money(h.locked) : "n/a"}. It hits ${Math.round(r.p*100)}% of the time, so hedge instead if you want guaranteed money.`;
