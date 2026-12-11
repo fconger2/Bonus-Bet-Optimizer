@@ -114,6 +114,7 @@
     <div style="margin-top:12px">
       <label>My books (hedges only use these)</label>
       <div class="chips" id="mybooks">
+        <label class="chip"><input type="checkbox" value="fanduel" checked>FanDuel</label>
         <label class="chip"><input type="checkbox" value="williamhill_us" checked>Caesars</label>
         <label class="chip"><input type="checkbox" value="novig" checked>Novig</label>
         <label class="chip"><input type="checkbox" value="kalshi" checked>Kalshi</label>
@@ -178,7 +179,7 @@
 </main>
 
 <script>
-const HEDGE_BOOKS = ["williamhill_us","betmgm","draftkings","fanatics","espnbet","betrivers","hardrockbet","fliff","novig","kalshi","polymarket","prophetx","pinnacle"];
+const HEDGE_BOOKS = ["fanduel","williamhill_us","betmgm","draftkings","fanatics","espnbet","betrivers","hardrockbet","fliff","novig","kalshi","polymarket","prophetx","pinnacle"];
 const SHARP_BOOKS = ["novig","polymarket","kalshi","prophetx"];
 const NAMES = {fanduel:"FanDuel",williamhill_us:"Caesars",betmgm:"BetMGM",draftkings:"DraftKings",fanatics:"Fanatics",espnbet:"theScore",betrivers:"BetRivers",hardrockbet:"Hard Rock",fliff:"Fliff",novig:"Novig",kalshi:"Kalshi",polymarket:"Polymarket",prophetx:"ProphetX",pinnacle:"Pinnacle"};
 const PINNACLE_WEIGHT = 0.5;   // Pinnacle counts for half the fair price; the other sharp books share the rest
