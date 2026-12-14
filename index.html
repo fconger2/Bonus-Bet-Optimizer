@@ -58,6 +58,7 @@
           <option value="bonus">Bonus bet</option>
           <option value="boost">Profit boost</option>
           <option value="qual">Qualifying bet (cheapest hedge)</option>
+          <option value="reset">Bet reset / 2nd chance (bonus back if it loses)</option>
         </select>
       </div>
       <div>
@@ -207,12 +208,19 @@ function netDec(book, price) {
   return 1 / (p + 0.07 * p * (1 - p));
 }
 function decToAmNum(d) { return d >= 2 ? (d - 1) * 100 : -100 / (d - 1); }
+const RESET_VALUE = 0.70;   // a refunded bonus bet is worth about 70% of its face value once converted
 function hedgeMath(mode, stake, d1, d2, pct) {
+  if (mode === "reset") {
+    // cash bet; if it loses you get `stake` back as a bonus bet worth ~70%. Hedge so both outcomes match.
+    const hedge = stake * (d1 - RESET_VALUE) / d2;
+    return { hedge, payout: stake * d1, locked: stake * (d1 - 1) - hedge };
+  }
   const { payout, cost } = promoReturn(mode, stake, d1, pct);
   const hedge = payout / d2;
   return { hedge, payout, locked: payout - cost - hedge };
 }
 function rideEV(mode, stake, d1, pct, p) {
+  if (mode === "reset") return p * stake * (d1 - 1) - (1 - p) * stake * (1 - RESET_VALUE);
   const { payout, cost } = promoReturn(mode, stake, d1, pct);
   return p * payout - cost;                         // expected profit vs. not betting
 }
@@ -243,7 +251,8 @@ function syncMode() {
   const boost = $("mode").value === "boost";
   $("pctWrap").style.display = boost ? "" : "none";
   const q = $("mode").value === "qual";
-  $("amtLabel").textContent = boost ? "Max wager ($)" : q ? "Bet amount ($)" : "Bonus amount ($)";
+  const r = $("mode").value === "reset";
+  $("amtLabel").textContent = boost ? "Max wager ($)" : (q || r) ? "Bet amount ($)" : "Bonus amount ($)";
   calc();
 }
 
