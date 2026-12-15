@@ -207,6 +207,11 @@ function netDec(book, price) {
   const p = 1 / d;
   return 1 / (p + 0.07 * p * (1 - p));
 }
+// prediction-market apps show prices as a % chance; show that too so it matches the app
+const PCT_BOOKS = new Set(["novig", "kalshi", "polymarket", "prophetx"]);
+function pctTag(key, price) {
+  return PCT_BOOKS.has(key) ? ` <b>(${(100 / amToDec(price)).toFixed(1)}%)</b>` : "";
+}
 function decToAmNum(d) { return d >= 2 ? (d - 1) * 100 : -100 / (d - 1); }
 const RESET_VALUE = 0.70;   // a refunded bonus bet is worth about 70% of its face value once converted
 function hedgeMath(mode, stake, d1, d2, pct) {
@@ -358,7 +363,7 @@ async function scan() {
           if (best) {
             const m = hedgeMath(mode, amount, d1, best.d2, pct);
             if (!maxHedge || m.hedge <= maxHedge)
-              hedges.push({ ...base, ...m, hBook: NAMES[best.k] || best.k, hSide: label(pm.key, best.h),
+              hedges.push({ ...base, ...m, hBook: NAMES[best.k] || best.k, hKey: best.k, hRaw: best.h.price, hSide: label(pm.key, best.h),
                             hPrice: best.k === "kalshi" ? Math.round(decToAmNum(best.d2)) : best.h.price,
                             hNote: best.k === "kalshi" ? " (after Kalshi fee, " + best.d2.toFixed(2) + "x)" : "" });
           }
@@ -404,7 +409,7 @@ function render(mode, amount, pct, hedges, rides) {
       <div class="opt"><div class="top"><span>${x.side}</span><span class="val">${money(x.locked)} locked</span></div>
       <div class="meta">${x.sport} · ${x.game} · ${x.when}</div>
       <div class="bets">${NAMES[$("book").value]}: ${x.side} ${fmtAm(x.price)}${boostTxt(x.price)} · ${money(amount)} → pays ${money(x.payout)}<br>
-      ${x.hBook}: ${x.hSide} ${fmtAm(x.hPrice)}${x.hNote || ""} · bet <b>${money(x.hedge)}</b></div></div>`);
+      ${x.hBook}: ${x.hSide} ${fmtAm(x.hPrice)}${pctTag(x.hKey, x.hRaw)}${x.hNote || ""} · bet <b>${money(x.hedge)}</b></div></div>`);
     html += `</div>`;
   }
   if (rides.length) {
