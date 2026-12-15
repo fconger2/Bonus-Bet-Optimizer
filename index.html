@@ -212,6 +212,23 @@ const PCT_BOOKS = new Set(["novig", "kalshi", "polymarket", "prophetx"]);
 function pctTag(key, price) {
   return PCT_BOOKS.has(key) ? ` <b>(${(100 / amToDec(price)).toFixed(1)}%)</b>` : "";
 }
+// % shown in the app -> decimal payout you actually get (Kalshi fee included)
+function pctToDec(key, pct) {
+  const p = pct / 100;
+  return key === "kalshi" ? 1 / (p + 0.07 * p * (1 - p)) : 1 / p;
+}
+// inverse: decimal payout -> % price in the app
+function decToPct(key, d) {
+  const c = 1 / d;
+  if (key !== "kalshi") return 100 * c;
+  return 100 * (1.07 - Math.sqrt(1.07 * 1.07 - 0.28 * c)) / 0.14;
+}
+// hedge decimal at which the lock hits $0 (null if any price still profits)
+function breakEvenDec(mode, stake, d1, pct) {
+  if (mode === "reset") return (d1 - RESET_VALUE) / (d1 - 1);
+  const { payout, cost } = promoReturn(mode, stake, d1, pct);
+  return payout - cost > 0 && cost > 0 ? payout / (payout - cost) : null;
+}
 function decToAmNum(d) { return d >= 2 ? (d - 1) * 100 : -100 / (d - 1); }
 const RESET_VALUE = 0.70;   // a refunded bonus bet is worth about 70% of its face value once converted
 function hedgeMath(mode, stake, d1, d2, pct) {
@@ -387,6 +404,27 @@ async function scan() {
   $("scan").disabled = false;
 }
 
+// Exchanges (Novig, Kalshi...) only have so much money at the top price; a bigger order fills
+// partly at worse prices. The odds feed doesn't show that depth, so let the user type the
+// average % the app shows after entering the stake, and redo the hedge from it.
+function liqBox(mode, amount, pct, x) {
+  if (!PCT_BOOKS.has(x.hKey)) return "";
+  const shown = 100 / amToDec(x.hRaw);
+  const be = breakEvenDec(mode, amount, x.d1, pct);
+  const beTxt = be ? ` Stops being profitable above <b>${decToPct(x.hKey, be).toFixed(1)}%</b>.` : "";
+  return `<div class="liq small" data-mode="${mode}" data-amt="${amount}" data-pct="${pct}" data-d1="${x.d1}" data-key="${x.hKey}">
+    Liquidity check: enter ${money(x.hedge)} in ${x.hBook}, then type the avg % it shows:
+    <input type="number" step="0.1" min="1" max="99" placeholder="${shown.toFixed(1)}" style="width:64px" oninput="liqCalc(this)">%
+    <span class="liqout"></span>${beTxt}</div>`;
+}
+function liqCalc(inp) {
+  const box = inp.closest(".liq"), out = box.querySelector(".liqout");
+  const v = parseFloat(inp.value);
+  if (!(v > 0 && v < 100)) { out.textContent = ""; return; }
+  const d = box.dataset, d2 = pctToDec(d.key, v);
+  const m = hedgeMath(d.mode, +d.amt, +d.d1, d2, +d.pct);
+  out.innerHTML = ` → bet <b>${money(m.hedge)}</b>, ${m.locked >= 0 ? "lock <b>" + money(m.locked) + "</b>" : "lose <b>" + money(-m.locked) + "</b>"} either way.`;
+}
 function render(mode, amount, pct, hedges, rides) {
   const boostTxt = p => mode === "boost" ? ` <span class="small">(boosted ${decToAm(1 + (amToDec(p) - 1) * (1 + pct/100))})</span>` : "";
   let html = "";
@@ -409,7 +447,7 @@ function render(mode, amount, pct, hedges, rides) {
       <div class="opt"><div class="top"><span>${x.side}</span><span class="val">${money(x.locked)} locked</span></div>
       <div class="meta">${x.sport} · ${x.game} · ${x.when}</div>
       <div class="bets">${NAMES[$("book").value]}: ${x.side} ${fmtAm(x.price)}${boostTxt(x.price)} · ${money(amount)} → pays ${money(x.payout)}<br>
-      ${x.hBook}: ${x.hSide} ${fmtAm(x.hPrice)}${pctTag(x.hKey, x.hRaw)}${x.hNote || ""} · bet <b>${money(x.hedge)}</b></div></div>`);
+      ${x.hBook}: ${x.hSide} ${fmtAm(x.hPrice)}${pctTag(x.hKey, x.hRaw)}${x.hNote || ""} · bet <b>${money(x.hedge)}</b></div>${liqBox(mode, amount, pct, x)}</div>`);
     html += `</div>`;
   }
   if (rides.length) {
