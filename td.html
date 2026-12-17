@@ -42,7 +42,8 @@
       <div><label>Games on</label><input id="day" type="date"></div>
       <div><label>Promo</label><select id="promo"><option value="jackpot">TD Jackpot (no refund)</option><option value="nosweat">No Sweat (refund if it loses)</option></select></div>
       <div><label>Stake per parlay ($)</label><input id="cap" type="number" value="5" min="5" step="5"></div>
-      <div><label>Parlay must be at least</label><input id="minPar" value="+1000"></div>
+      <div><label>Parlay must be at least</label><input id="minPar" value="+2000"></div>
+      <div><label>Parlay at most</label><input id="maxPar" value="+2500"></div>
       <div><label>Longest leg allowed</label><input id="maxLeg" value="+300"></div>
     </div>
     <div id="keyWrap" style="margin-top:10px;display:none"><label>Odds API key (saved in this browser only)</label><input id="apikey" placeholder="paste key"></div>
@@ -149,7 +150,7 @@ async function scan() {
 const fmt = p => (p > 0 ? "+" : "") + Math.round(p);
 
 function render(players, fanSeen) {
-  const maxLeg = amToDec($("maxLeg").value), minPar = amToDec($("minPar").value), cap = parseFloat($("cap").value) || 25;
+  const maxLeg = amToDec($("maxLeg").value), minPar = amToDec($("minPar").value), maxPar = $("maxPar").value.trim() ? amToDec($("maxPar").value) : Infinity, cap = parseFloat($("cap").value) || 25;
   let html = "";
   if (!fanSeen) {
     html += `<div class="card">Fanatics TD prices aren't in the odds feed right now, so EV can't be computed. The list below shows each player's <b>fair price</b>: in the Fanatics app, any TD price <b>longer</b> than the fair price is +EV.</div>`;
@@ -167,7 +168,7 @@ function render(players, fanSeen) {
   for (let a = 0; a < pool.length; a++) for (let b = a + 1; b < pool.length; b++) for (let c = b + 1; c < pool.length; c++) {
     const L = [pool[a], pool[b], pool[c]];
     if (new Set(L.map(l => l.gameId)).size < 3) continue;
-    const D = L.reduce((x, l) => x * l.dec, 1); if (D < minPar) continue;
+    const D = L.reduce((x, l) => x * l.dec, 1); if (D < minPar || D > maxPar) continue;
     const P = L.reduce((x, l) => x * l.fair, 1);
     const refund = $("promo").value === "nosweat" ? cap * BONUS_VALUE : 0;
     const ev = P * cap * (D - 1) - (1 - P) * cap + (1 - P) * refund;
@@ -186,13 +187,16 @@ function render(players, fanSeen) {
       picks.map((c, i) => `<div class="par"><div class="top"><span>#${i+1} · ${decToAm(c.D)}</span><span class="pos">EV ${money(c.ev)}</span></div>
         <div class="small">Hits ${(c.P*100).toFixed(1)}% · pays ${money(cap * (c.D - 1))}</div>
         <div class="legs">${c.L.map(l => `${l.name} ${fmt(l.fan)} <span class="small">(${l.game}, fair ${decToAm(1/l.fair)})</span>`).join("<br>")}</div></div>`).join("") + `</div>`;
-  } else html += `<div class="card">No 3-game combo reaches ${$("minPar").value} with legs at ${$("maxLeg").value} or shorter. Raise "Longest leg allowed".</div>`;
+  } else html += `<div class="card">No 3-game combo between ${$("minPar").value} and ${$("maxPar").value || "any"} with legs at ${$("maxLeg").value} or shorter. Widen the range or raise "Longest leg allowed".</div>`;
 
   html += `<div class="card"><b>Fanatics TD props vs fair</b> <span class="small">best value first</span><table><tr><th>Player</th><th>Fanatics</th><th>Fair</th><th>EV</th></tr>` +
     legs.slice(0, 60).map(l => `<tr><td>${l.name}<div class="small">${l.game} · fair from ${l.fairSrc} · best elsewhere ${l.best}</div></td><td>${fmt(l.fan)}</td><td>${decToAm(1/l.fair)}</td><td class="${l.ev >= 0 ? "pos" : "neg"}">${(l.ev*100).toFixed(1)}%</td></tr>`).join("") + `</table></div>`;
   $("results").innerHTML = html;
 }
 
+const KEEP = ["promo","cap","minPar","maxPar","maxLeg"];
+try { const k = JSON.parse(localStorage.getItem("tdScanSettings") || "{}"); KEEP.forEach(id => { if (k[id] !== undefined) $(id).value = k[id]; }); } catch {}
+KEEP.forEach(id => $(id).addEventListener("change", () => { try { localStorage.setItem("tdScanSettings", JSON.stringify(Object.fromEntries(KEEP.map(i => [i, $(i).value])))); } catch {} }));
 $("day").value = nextSunday();
 if (!savedKey()) $("keyWrap").style.display = "";
 $("scan").onclick = scan;
