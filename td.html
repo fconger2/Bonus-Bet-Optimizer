@@ -35,12 +35,13 @@
 <body>
 <main>
   <h1>TD Scanner</h1>
-  <div class="sub">Finds Fanatics anytime TD prices that beat the fair price from the other books, and builds No Sweat parlays from the best ones. <a href="index.html">← Bonus Bet Optimizer</a></div>
+  <div class="sub">Finds Fanatics anytime TD prices that beat the fair price from the other books, and builds TD Jackpot or No Sweat parlays from the best ones. <a href="index.html">← Bonus Bet Optimizer</a></div>
 
   <div class="card">
     <div class="grid">
       <div><label>Games on</label><input id="day" type="date"></div>
-      <div><label>No Sweat refund cap ($)</label><input id="cap" type="number" value="25" min="5" step="5"></div>
+      <div><label>Promo</label><select id="promo"><option value="jackpot">TD Jackpot (no refund)</option><option value="nosweat">No Sweat (refund if it loses)</option></select></div>
+      <div><label>Stake per parlay ($)</label><input id="cap" type="number" value="5" min="5" step="5"></div>
       <div><label>Parlay must be at least</label><input id="minPar" value="+1000"></div>
       <div><label>Longest leg allowed</label><input id="maxLeg" value="+300"></div>
     </div>
@@ -168,10 +169,12 @@ function render(players, fanSeen) {
     if (new Set(L.map(l => l.gameId)).size < 3) continue;
     const D = L.reduce((x, l) => x * l.dec, 1); if (D < minPar) continue;
     const P = L.reduce((x, l) => x * l.fair, 1);
-    const ev = P * cap * (D - 1) - (1 - P) * cap + (1 - P) * cap * BONUS_VALUE;
+    const refund = $("promo").value === "nosweat" ? cap * BONUS_VALUE : 0;
+    const ev = P * cap * (D - 1) - (1 - P) * cap + (1 - P) * refund;
     combos.push({ L, D, P, ev });
   }
-  combos.sort((x, y) => y.ev - x.ev);
+  // Jackpot: every winning entry gets an equal share, so the most likely parlay is worth the most
+  if ($("promo").value === "jackpot") combos.sort((x, y) => y.P - x.P || y.ev - x.ev); else combos.sort((x, y) => y.ev - x.ev);
   const picks = [], used = {};
   for (const c of combos) {   // 5 parlays, each player in at most 2 of them
     if (c.L.some(l => (used[l.name] || 0) >= 2)) continue;
@@ -179,7 +182,7 @@ function render(players, fanSeen) {
     if (picks.length === 5) break;
   }
   if (picks.length) {
-    html += `<div class="card"><b>Best No Sweat parlays</b> <span class="small">${money(cap)} each · refund valued at 70%</span>` +
+    html += `<div class="card"><b>${$("promo").value === "jackpot" ? "Best Jackpot parlays (most likely to hit)" : "Best No Sweat parlays"}</b> <span class="small">${money(cap)} each${$("promo").value === "jackpot" ? " · EV is the parlay alone, jackpot share is extra" : " · refund valued at 70%"}</span>` +
       picks.map((c, i) => `<div class="par"><div class="top"><span>#${i+1} · ${decToAm(c.D)}</span><span class="pos">EV ${money(c.ev)}</span></div>
         <div class="small">Hits ${(c.P*100).toFixed(1)}% · pays ${money(cap * (c.D - 1))}</div>
         <div class="legs">${c.L.map(l => `${l.name} ${fmt(l.fan)} <span class="small">(${l.game}, fair ${decToAm(1/l.fair)})</span>`).join("<br>")}</div></div>`).join("") + `</div>`;
