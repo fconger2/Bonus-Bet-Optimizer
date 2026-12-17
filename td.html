@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TD Scanner</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#9aa3b2; --accent:#3b82f6; --good:#22c55e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  a { color:#9cc0ff; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+  label { display:block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select { width:100%; padding: 9px 10px; border-radius: 8px; border:1px solid var(--line); background:#0f1218; color:var(--text); font-size: 15px; }
+  button { background: var(--accent); color:#fff; border:0; border-radius:10px; padding: 12px 16px; font-size: 16px; font-weight:600; width:100%; cursor:pointer; margin-top:12px; }
+  button:disabled { opacity:.6; }
+  .status { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .small { font-size: 12px; color: var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { border-top:1px solid var(--line); padding:7px 4px; text-align:left; vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .pos { color: var(--good); font-weight:600; }
+  .neg { color: #f87171; }
+  .par { border-top:1px solid var(--line); padding:10px 0; }
+  .par:first-of-type { border-top:0; }
+  .par .top { display:flex; justify-content:space-between; font-weight:600; }
+  .par .legs { font-size:14px; margin-top:6px; line-height:1.6; }
+  .tag { font-size:11px; padding:2px 6px; border-radius:6px; background:#243049; color:#9cc0ff; margin-left:6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TD Scanner</h1>
+  <div class="sub">Finds Fanatics anytime TD prices that beat the fair price from the other books, and builds No Sweat parlays from the best ones. <a href="index.html">← Bonus Bet Optimizer</a></div>
+
+  <div class="card">
+    <div class="grid">
+      <div><label>Games on</label><input id="day" type="date"></div>
+      <div><label>No Sweat refund cap ($)</label><input id="cap" type="number" value="25" min="5" step="5"></div>
+      <div><label>Parlay must be at least</label><input id="minPar" value="+1000"></div>
+      <div><label>Longest leg allowed</label><input id="maxLeg" value="+300"></div>
+    </div>
+    <div id="keyWrap" style="margin-top:10px;display:none"><label>Odds API key (saved in this browser only)</label><input id="apikey" placeholder="paste key"></div>
+    <button id="scan">Scan TD props</button>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div id="results"></div>
+
+  <div class="small" style="margin-bottom:30px">
+    Fair price: two-sided markets (Yes and No posted) are de-vigged exactly; one-sided books are adjusted for about 8% hold. Fair = average across the other books, so it's only as good as the books in the feed.
+    Costs about 1 Odds API credit per game.
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const amToDec = a => { a = parseFloat(a); return a > 0 ? 1 + a/100 : 1 + 100/Math.abs(a); };
+const decToAm = d => d >= 2 ? "+" + Math.round((d-1)*100) : String(Math.round(-100/(d-1)));
+const money = x => "$" + x.toFixed(2);
+const BOOKS = ["fanatics","fanduel","draftkings","betmgm","williamhill_us","espnbet","betrivers","pinnacle","novig","kalshi"];
+const NAMES = {fanatics:"Fanatics",fanduel:"FanDuel",draftkings:"DraftKings",betmgm:"BetMGM",williamhill_us:"Caesars",espnbet:"theScore",betrivers:"BetRivers",pinnacle:"Pinnacle",novig:"Novig",kalshi:"Kalshi"};
+const ONE_SIDED_HOLD = 1.08;
+const BONUS_VALUE = 0.70;   // a refunded bonus bet is worth ~70% once converted
+
+// settings shared with the main optimizer page
+const savedKey = () => { try { return localStorage.getItem("oddsApiKey") || ""; } catch { return ""; } };
+const savedProxy = () => { try { return (JSON.parse(localStorage.getItem("bonusOptSettings") || "{}").proxyUrl || "").trim().replace(/\/$/, ""); } catch { return ""; } };
+function apiBase() { return savedProxy() || (location.port === "8765" ? "/api" : "https://api.the-odds-api.com"); }
+function apiKey() { return savedKey() || $("apikey").value.trim(); }
+
+let credits = 0, left = "?";
+async function api(path, params) {
+  const r = await fetch(`${apiBase()}/v4${path}?` + new URLSearchParams({ ...params, apiKey: apiKey() }));
+  credits += parseInt(r.headers.get("x-requests-last") || "0", 10) || 0;
+  left = r.headers.get("x-requests-remaining") || left;
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 120)}`);
+  return r.json();
+}
+const etDate = iso => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+
+function nextSunday() {
+  const d = new Date(); const add = (7 - d.getDay()) % 7;
+  d.setDate(d.getDate() + add);
+  return d.toLocaleDateString("en-CA");
+}
+
+async function scan() {
+  if (!apiKey()) { $("keyWrap").style.display = ""; $("status").textContent = "Paste your Odds API key first."; return; }
+  if (!savedKey()) try { localStorage.setItem("oddsApiKey", apiKey()); } catch {}
+  $("scan").disabled = true; credits = 0; $("results").innerHTML = "";
+  try {
+    const day = $("day").value;
+    $("status").textContent = "Loading games…";
+    const events = (await api("/sports/americanfootball_nfl/events", { dateFormat: "iso" }))
+      .filter(e => etDate(e.commence_time) === day && Date.parse(e.commence_time) > Date.now());
+    if (!events.length) throw new Error("No upcoming NFL games on that date.");
+
+    const players = [];   // {name, game, gameId, fan, fair, books}
+    let fanSeen = false, i = 0;
+    for (const ev of events) {
+      $("status").textContent = `Pulling TD odds ${++i}/${events.length}: ${ev.away_team} @ ${ev.home_team}…`;
+      let data;
+      try { data = await api(`/sports/americanfootball_nfl/events/${ev.id}/odds`, { markets: "player_anytime_td", bookmakers: BOOKS.join(","), oddsFormat: "american" }); }
+      catch (e) { continue; }
+      const game = `${ev.away_team.split(" ").pop()} @ ${ev.home_team.split(" ").pop()}`;
+      const by = {};   // player -> book -> {yes, no}
+      for (const b of data.bookmakers || []) for (const m of b.markets || []) for (const o of m.outcomes || []) {
+        const p = o.description; if (!p) continue;
+        by[p] ??= {}; by[p][b.key] ??= {};
+        by[p][b.key][o.name === "No" ? "no" : "yes"] = o.price;
+      }
+      for (const [name, books] of Object.entries(by)) {
+        const fan = books.fanatics?.yes;
+        if (fan !== undefined) fanSeen = true;
+        const two = [], one = [];
+        for (const [k, v] of Object.entries(books)) {
+          if (k === "fanatics" || v.yes === undefined) continue;
+          const py = 1 / amToDec(v.yes);
+          if (v.no !== undefined) two.push(py / (py + 1 / amToDec(v.no)));
+          else one.push(py / ONE_SIDED_HOLD);
+        }
+        const src = two.length ? two : one;
+        if (src.length < (two.length ? 1 : 2)) continue;   // need a real consensus
+        const fair = src.reduce((a, b) => a + b, 0) / src.length;
+        const nBooks = two.length + one.length;
+        const bestOther = Object.entries(books).filter(([k, v]) => k !== "fanatics" && v.yes !== undefined)
+          .sort((a, b) => b[1].yes - a[1].yes)[0];
+        players.push({ name, game, gameId: ev.id, fan, fair, nBooks, best: bestOther ? `${NAMES[bestOther[0]] || bestOther[0]} ${fmt(bestOther[1].yes)}` : "" });
+      }
+    }
+    render(players, fanSeen);
+    $("status").textContent = `${events.length} games · ${players.length} players · credits used ${credits} · remaining ${left}`;
+  } catch (e) { $("status").textContent = e.message; }
+  $("scan").disabled = false;
+}
+const fmt = p => (p > 0 ? "+" : "") + Math.round(p);
+
+function render(players, fanSeen) {
+  const maxLeg = amToDec($("maxLeg").value), minPar = amToDec($("minPar").value), cap = parseFloat($("cap").value) || 25;
+  let html = "";
+  if (!fanSeen) {
+    html += `<div class="card">Fanatics TD prices aren't in the odds feed right now, so EV can't be computed. The list below shows each player's <b>fair price</b>: in the Fanatics app, any TD price <b>longer</b> than the fair price is +EV.</div>`;
+    players.sort((a, b) => b.fair - a.fair);
+    html += `<div class="card"><b>Fair TD prices</b><table><tr><th>Player</th><th>Fair</th><th>Best elsewhere</th></tr>` +
+      players.slice(0, 60).map(p => `<tr><td>${p.name}<div class="small">${p.game}</div></td><td>${decToAm(1/p.fair)}</td><td class="small">${p.best}</td></tr>`).join("") + `</table></div>`;
+    $("results").innerHTML = html; return;
+  }
+  const legs = players.filter(p => p.fan !== undefined).map(p => ({ ...p, dec: amToDec(p.fan), ev: amToDec(p.fan) * p.fair - 1 }))
+    .sort((a, b) => b.ev - a.ev);
+
+  // No Sweat parlays: 3 legs from 3 different games, Fanatics odds >= min, legs no longer than maxLeg
+  const pool = legs.filter(l => l.dec <= maxLeg).slice(0, 30);
+  const combos = [];
+  for (let a = 0; a < pool.length; a++) for (let b = a + 1; b < pool.length; b++) for (let c = b + 1; c < pool.length; c++) {
+    const L = [pool[a], pool[b], pool[c]];
+    if (new Set(L.map(l => l.gameId)).size < 3) continue;
+    const D = L.reduce((x, l) => x * l.dec, 1); if (D < minPar) continue;
+    const P = L.reduce((x, l) => x * l.fair, 1);
+    const ev = P * cap * (D - 1) - (1 - P) * cap + (1 - P) * cap * BONUS_VALUE;
+    combos.push({ L, D, P, ev });
+  }
+  combos.sort((x, y) => y.ev - x.ev);
+  const picks = [], used = {};
+  for (const c of combos) {   // 5 parlays, each player in at most 2 of them
+    if (c.L.some(l => (used[l.name] || 0) >= 2)) continue;
+    picks.push(c); c.L.forEach(l => used[l.name] = (used[l.name] || 0) + 1);
+    if (picks.length === 5) break;
+  }
+  if (picks.length) {
+    html += `<div class="card"><b>Best No Sweat parlays</b> <span class="small">${money(cap)} each · refund valued at 70%</span>` +
+      picks.map((c, i) => `<div class="par"><div class="top"><span>#${i+1} · ${decToAm(c.D)}</span><span class="pos">EV ${money(c.ev)}</span></div>
+        <div class="small">Hits ${(c.P*100).toFixed(1)}% · pays ${money(cap * (c.D - 1))}</div>
+        <div class="legs">${c.L.map(l => `${l.name} ${fmt(l.fan)} <span class="small">(${l.game}, fair ${decToAm(1/l.fair)})</span>`).join("<br>")}</div></div>`).join("") + `</div>`;
+  } else html += `<div class="card">No 3-game combo reaches ${$("minPar").value} with legs at ${$("maxLeg").value} or shorter. Raise "Longest leg allowed".</div>`;
+
+  html += `<div class="card"><b>Fanatics TD props vs fair</b> <span class="small">best value first</span><table><tr><th>Player</th><th>Fanatics</th><th>Fair</th><th>EV</th></tr>` +
+    legs.slice(0, 60).map(l => `<tr><td>${l.name}<div class="small">${l.game} · ${l.nBooks} books · best elsewhere ${l.best}</div></td><td>${fmt(l.fan)}</td><td>${decToAm(1/l.fair)}</td><td class="${l.ev >= 0 ? "pos" : "neg"}">${(l.ev*100).toFixed(1)}%</td></tr>`).join("") + `</table></div>`;
+  $("results").innerHTML = html;
+}
+
+$("day").value = nextSunday();
+if (!savedKey()) $("keyWrap").style.display = "";
+$("scan").onclick = scan;
+</script>
+</body>
+</html>
