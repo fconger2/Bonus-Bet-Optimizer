@@ -52,7 +52,7 @@
   <div id="results"></div>
 
   <div class="small" style="margin-bottom:30px">
-    Fair price: two-sided markets (Yes and No posted) are de-vigged exactly; one-sided books are adjusted for about 8% hold. Fair = average across the other books, so it's only as good as the books in the feed.
+    Fair price comes from Novig, Kalshi and Pinnacle whenever they have the player (de-vigged when both Yes and No are posted). If none do, it falls back to two-sided books, then to one-sided books like FanDuel adjusted for about 8% hold.
     Costs about 1 Odds API credit per game.
   </div>
 </main>
@@ -65,6 +65,8 @@ const money = x => "$" + x.toFixed(2);
 const BOOKS = ["fanatics","fanduel","draftkings","betmgm","williamhill_us","espnbet","betrivers","pinnacle","novig","kalshi"];
 const NAMES = {fanatics:"Fanatics",fanduel:"FanDuel",draftkings:"DraftKings",betmgm:"BetMGM",williamhill_us:"Caesars",espnbet:"theScore",betrivers:"BetRivers",pinnacle:"Pinnacle",novig:"Novig",kalshi:"Kalshi"};
 const ONE_SIDED_HOLD = 1.08;
+const SHARP = new Set(["novig","kalshi","pinnacle"]);
+const EXCHANGE_SPREAD = 1.02;   // Yes-only exchange price is about 2% above fair
 const BONUS_VALUE = 0.70;   // a refunded bonus bet is worth ~70% once converted
 
 // settings shared with the main optimizer page
@@ -117,20 +119,25 @@ async function scan() {
       for (const [name, books] of Object.entries(by)) {
         const fan = books.fanatics?.yes;
         if (fan !== undefined) fanSeen = true;
-        const two = [], one = [];
+        // Exchanges (Novig, Kalshi) and Pinnacle set the fair line when they have one;
+        // regular books only fill in when none of them do.
+        const sharp = [], two = [], one = [];
         for (const [k, v] of Object.entries(books)) {
           if (k === "fanatics" || v.yes === undefined) continue;
           const py = 1 / amToDec(v.yes);
-          if (v.no !== undefined) two.push(py / (py + 1 / amToDec(v.no)));
+          const pNo = v.no !== undefined ? py / (py + 1 / amToDec(v.no)) : null;
+          if (SHARP.has(k)) sharp.push(pNo ?? py / EXCHANGE_SPREAD);
+          else if (pNo !== null) two.push(pNo);
           else one.push(py / ONE_SIDED_HOLD);
         }
-        const src = two.length ? two : one;
-        if (src.length < (two.length ? 1 : 2)) continue;   // need a real consensus
+        const src = sharp.length ? sharp : two.length ? two : one;
+        if (!sharp.length && !two.length && one.length < 2) continue;   // need a real consensus
         const fair = src.reduce((a, b) => a + b, 0) / src.length;
-        const nBooks = two.length + one.length;
+        const nBooks = sharp.length + two.length + one.length;
+        const fairSrc = sharp.length ? "Novig/Kalshi" : two.length ? "2-sided books" : "1-sided books";
         const bestOther = Object.entries(books).filter(([k, v]) => k !== "fanatics" && v.yes !== undefined)
           .sort((a, b) => b[1].yes - a[1].yes)[0];
-        players.push({ name, game, gameId: ev.id, fan, fair, nBooks, best: bestOther ? `${NAMES[bestOther[0]] || bestOther[0]} ${fmt(bestOther[1].yes)}` : "" });
+        players.push({ name, game, gameId: ev.id, fan, fair, nBooks, fairSrc, best: bestOther ? `${NAMES[bestOther[0]] || bestOther[0]} ${fmt(bestOther[1].yes)}` : "" });
       }
     }
     render(players, fanSeen);
@@ -179,7 +186,7 @@ function render(players, fanSeen) {
   } else html += `<div class="card">No 3-game combo reaches ${$("minPar").value} with legs at ${$("maxLeg").value} or shorter. Raise "Longest leg allowed".</div>`;
 
   html += `<div class="card"><b>Fanatics TD props vs fair</b> <span class="small">best value first</span><table><tr><th>Player</th><th>Fanatics</th><th>Fair</th><th>EV</th></tr>` +
-    legs.slice(0, 60).map(l => `<tr><td>${l.name}<div class="small">${l.game} · ${l.nBooks} books · best elsewhere ${l.best}</div></td><td>${fmt(l.fan)}</td><td>${decToAm(1/l.fair)}</td><td class="${l.ev >= 0 ? "pos" : "neg"}">${(l.ev*100).toFixed(1)}%</td></tr>`).join("") + `</table></div>`;
+    legs.slice(0, 60).map(l => `<tr><td>${l.name}<div class="small">${l.game} · fair from ${l.fairSrc} · best elsewhere ${l.best}</div></td><td>${fmt(l.fan)}</td><td>${decToAm(1/l.fair)}</td><td class="${l.ev >= 0 ? "pos" : "neg"}">${(l.ev*100).toFixed(1)}%</td></tr>`).join("") + `</table></div>`;
   $("results").innerHTML = html;
 }
 
