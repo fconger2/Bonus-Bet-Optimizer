@@ -201,8 +201,11 @@ function promoReturn(mode, stake, d1, pct) {
 }
 // Kalshi charges a trading fee of about 7% x P x (1 - P) per $1 contract, so the
 // payout you actually get is lower than its listed price (e.g. -426 shows as 1.22x).
+// Novig keeps about 3% of winnings (47.0% pays $185.97 on $88.80, not $188.94).
+const NOVIG_FEE = 0.03;
 function netDec(book, price) {
   const d = amToDec(price);
+  if (book === "novig") return 1 + (d - 1) * (1 - NOVIG_FEE);
   if (book !== "kalshi") return d;
   const p = 1 / d;
   return 1 / (p + 0.07 * p * (1 - p));
@@ -215,11 +218,13 @@ function pctTag(key, price) {
 // % shown in the app -> decimal payout you actually get (Kalshi fee included)
 function pctToDec(key, pct) {
   const p = pct / 100;
+  if (key === "novig") return 1 + (1 / p - 1) * (1 - NOVIG_FEE);
   return key === "kalshi" ? 1 / (p + 0.07 * p * (1 - p)) : 1 / p;
 }
 // inverse: decimal payout -> % price in the app
 function decToPct(key, d) {
   const c = 1 / d;
+  if (key === "novig") return 100 / (1 + (d - 1) / (1 - NOVIG_FEE));
   if (key !== "kalshi") return 100 * c;
   return 100 * (1.07 - Math.sqrt(1.07 * 1.07 - 0.28 * c)) / 0.14;
 }
@@ -381,8 +386,8 @@ async function scan() {
             const m = hedgeMath(mode, amount, d1, best.d2, pct);
             if (!maxHedge || m.hedge <= maxHedge)
               hedges.push({ ...base, ...m, hBook: NAMES[best.k] || best.k, hKey: best.k, hRaw: best.h.price, hSide: label(pm.key, best.h),
-                            hPrice: best.k === "kalshi" ? Math.round(decToAmNum(best.d2)) : best.h.price,
-                            hNote: best.k === "kalshi" ? " (after Kalshi fee, " + best.d2.toFixed(2) + "x)" : "" });
+                            hPrice: (best.k === "kalshi" || best.k === "novig") ? Math.round(decToAmNum(best.d2)) : best.h.price,
+                            hNote: best.k === "kalshi" ? " (after Kalshi fee, " + best.d2.toFixed(2) + "x)" : best.k === "novig" ? " (after Novig fee)" : "" });
           }
 
           // ride EV from fair probability
