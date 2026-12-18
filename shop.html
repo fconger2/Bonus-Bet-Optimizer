@@ -50,6 +50,11 @@
     <label>The play (start typing a team or player)</label>
     <input id="pick" list="picks" placeholder="e.g. Vassell Over 2.5">
     <datalist id="picks"></datalist>
+    <div class="grid" style="margin-top:10px">
+      <div><label>Sizing</label><select id="sizeMode"><option value="win">To win</option><option value="risk">Risk</option></select></div>
+      <div><label>Units</label><input id="units" type="number" value="1" min="0" step="0.25"></div>
+      <div><label>Unit size ($)</label><input id="unitSize" type="number" value="100" min="1" step="5"></div>
+    </div>
   </div>
 
   <div id="results"></div>
@@ -169,6 +174,12 @@ function fairProb(k) {
   return src.length ? { p: src.reduce((x, y) => x + y, 0) / src.length, src: sharp.length ? "Pinnacle/Novig/Kalshi" : `${all.length} books` } : null;
 }
 
+const money = x => "$" + x.toFixed(2);
+// "To win X units": stake so the profit (after fees) is X units. "Risk X units": stake is X units.
+function stakeFor(d) {
+  const amt = (parseFloat($("units").value) || 0) * (parseFloat($("unitSize").value) || 0);
+  return $("sizeMode").value === "win" ? amt / (d - 1) : amt;
+}
 function show() {
   const k = $("pick").value; const r = rows[k];
   if (!r) { $("results").innerHTML = ""; return; }
@@ -179,17 +190,18 @@ function show() {
   let html = "";
   if (best) {
     const ev = f ? best.d * f.p - 1 : null;
-    html += `<div class="card verdict">Bet it on <b>${NAMES[best.b]}</b> at <b>${fmt(best.pr)}</b>${PCT.has(best.b) ? ` (${(100/amToDec(best.pr)).toFixed(1)}%)` : ""}${best.b === "novig" || best.b === "kalshi" ? `, ${decToAm(best.d)} after fee` : ""}.` +
+    const st = stakeFor(best.d);
+    html += `<div class="card verdict">Bet <b>${money(st)}</b> on <b>${NAMES[best.b]}</b> to win <b>${money(st * (best.d - 1))}</b> at <b>${fmt(best.pr)}</b>${PCT.has(best.b) ? ` (${(100/amToDec(best.pr)).toFixed(1)}%)` : ""}${best.b === "novig" || best.b === "kalshi" ? `, ${decToAm(best.d)} after fee` : ""}.` +
       (ev !== null ? ` <span class="${ev >= 0 ? "pos" : "neg"}">${ev >= 0 ? "+" : ""}${(ev*100).toFixed(1)}% vs fair</span>` : "") +
       (mine[1] ? `<div class="small">Next best of yours: ${NAMES[mine[1].b]} ${fmt(mine[1].pr)}. Also check Courtside and Betr.</div>` : `<div class="small">Also check Courtside and Betr.</div>`) + `</div>`;
   } else html += `<div class="card">None of your books have this line in the feed. Check the apps, or try a nearby line.</div>`;
   html += `<div class="card"><b>${k}</b>${f ? ` <span class="small">fair ${decToAm(1/f.p)} (${(f.p*100).toFixed(1)}%, from ${f.src})</span>` : ""}
-    <table><tr><th>Book</th><th>Price</th><th>After fees</th><th>vs fair</th></tr>` +
+    <table><tr><th>Book</th><th>Price</th><th>After fees</th><th>Bet</th><th>vs fair</th></tr>` +
     list.map(x => {
       const ev = f ? x.d * f.p - 1 : null;
       return `<tr class="${x === best ? "best" : MINE.has(x.b) ? "" : "other"}"><td>${NAMES[x.b] || x.b}${MINE.has(x.b) ? "" : " <span class='small'>(not yours)</span>"}</td>
         <td>${fmt(x.pr)}${PCT.has(x.b) ? ` <span class="small">${(100/amToDec(x.pr)).toFixed(1)}%</span>` : ""}</td>
-        <td>${decToAm(x.d)}</td><td class="${ev === null ? "" : ev >= 0 ? "pos" : "neg"}">${ev === null ? "–" : (ev*100).toFixed(1) + "%"}</td></tr>`;
+        <td>${decToAm(x.d)}</td><td>${money(stakeFor(x.d))}</td><td class="${ev === null ? "" : ev >= 0 ? "pos" : "neg"}">${ev === null ? "–" : (ev*100).toFixed(1) + "%"}</td></tr>`;
     }).join("") + `</table></div>`;
   $("results").innerHTML = html;
 }
@@ -199,6 +211,12 @@ $("sport").onchange = () => { $("pickCard").style.display = "none"; $("results")
 $("game").onchange = $("market").onchange = () => { $("pickCard").style.display = "none"; $("results").innerHTML = ""; };
 $("load").onclick = loadPrices;
 $("pick").oninput = show;
+const SIZE_KEYS = ["sizeMode","units","unitSize"];
+try { const z = JSON.parse(localStorage.getItem("shopSizing") || "{}"); SIZE_KEYS.forEach(k => { if (z[k] !== undefined) $(k).value = z[k]; }); } catch {}
+SIZE_KEYS.forEach(k => $(k).addEventListener("input", () => {
+  try { localStorage.setItem("shopSizing", JSON.stringify(Object.fromEntries(SIZE_KEYS.map(i => [i, $(i).value])))); } catch {}
+  show();
+}));
 if (!savedKey()) $("keyWrap").style.display = "";
 $("apikey").onchange = loadGames;
 loadGames();
