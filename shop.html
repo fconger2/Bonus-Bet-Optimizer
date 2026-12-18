@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Line Shop</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#9aa3b2; --accent:#3b82f6; --good:#22c55e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; margin: 4px 0 2px; }
+  a { color:#9cc0ff; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  label { display:block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  input, select { width:100%; padding: 9px 10px; border-radius: 8px; border:1px solid var(--line); background:#0f1218; color:var(--text); font-size: 15px; }
+  button { background: var(--accent); color:#fff; border:0; border-radius:10px; padding: 12px 16px; font-size: 16px; font-weight:600; width:100%; cursor:pointer; margin-top:12px; }
+  button:disabled { opacity:.6; }
+  .status { font-size: 13px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+  .small { font-size: 12px; color: var(--muted); }
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  td, th { border-top:1px solid var(--line); padding:8px 4px; text-align:left; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  tr.best td { color: var(--good); font-weight:600; }
+  tr.other td { color: var(--muted); }
+  .pos { color: var(--good); } .neg { color:#f87171; }
+  .verdict { border-left: 4px solid var(--good); font-size:16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Line Shop</h1>
+  <div class="sub">Your guy posts a play: find which of your books has the best price, after Novig and Kalshi fees. 1 Odds API credit per game and market.
+    <a href="index.html">Optimizer</a> · <a href="td.html">TD Scanner</a></div>
+
+  <div class="card">
+    <div class="grid">
+      <div><label>Sport</label><select id="sport"></select></div>
+      <div style="grid-column: span 2"><label>Game</label><select id="game"><option value="">loading…</option></select></div>
+      <div><label>Market</label><select id="market"></select></div>
+    </div>
+    <div id="keyWrap" style="margin-top:10px;display:none"><label>Odds API key (saved in this browser only)</label><input id="apikey" placeholder="paste key"></div>
+    <button id="load">Get prices</button>
+    <div class="status" id="status"></div>
+  </div>
+
+  <div class="card" id="pickCard" style="display:none">
+    <label>The play (start typing a team or player)</label>
+    <input id="pick" list="picks" placeholder="e.g. Vassell Over 2.5">
+    <datalist id="picks"></datalist>
+  </div>
+
+  <div id="results"></div>
+  <div class="small" style="margin-bottom:30px">Courtside, Betr and Chalkboard aren't in the odds feed, so check those apps yourself. Fair price comes from Pinnacle, Novig and Kalshi when they post both sides, otherwise from every book that does.</div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const amToDec = a => { a = parseFloat(a); return a > 0 ? 1 + a/100 : 1 + 100/Math.abs(a); };
+const decToAm = d => d >= 2 ? "+" + Math.round((d-1)*100) : String(Math.round(-100/(d-1)));
+const fmt = p => (p > 0 ? "+" : "") + Math.round(p);
+
+// 10 books = 1 region of credits
+const BOOKS = ["fanduel","williamhill_us","fanatics","novig","kalshi","draftkings","betmgm","espnbet","prophetx","pinnacle"];
+const MINE = new Set(["fanduel","williamhill_us","fanatics","novig","kalshi"]);
+const NAMES = {fanduel:"FanDuel",williamhill_us:"Caesars",fanatics:"Fanatics",novig:"Novig",kalshi:"Kalshi",draftkings:"DraftKings",betmgm:"BetMGM",espnbet:"theScore",prophetx:"ProphetX",pinnacle:"Pinnacle"};
+const PCT = new Set(["novig","kalshi","prophetx"]);
+const SHARP = new Set(["pinnacle","novig","kalshi"]);
+const NOVIG_FEE = 0.03;   // Novig keeps ~3% of winnings
+function netDec(book, price) {
+  const d = amToDec(price);
+  if (book === "novig") return 1 + (d - 1) * (1 - NOVIG_FEE);
+  if (book === "kalshi") { const p = 1 / d; return 1 / (p + 0.07 * p * (1 - p)); }
+  return d;
+}
+
+const GAME = [["h2h","Moneyline"],["spreads","Spread"],["totals","Total"]];
+const SPORTS = {
+  americanfootball_nfl: ["NFL", [...GAME, ["player_anytime_td","Anytime TD"],["player_pass_yds","Pass yds"],["player_pass_completions","Completions"],["player_pass_attempts","Pass attempts"],["player_pass_tds","Pass TDs"],["player_rush_yds","Rush yds"],["player_rush_attempts","Rush attempts"],["player_receptions","Receptions"],["player_reception_yds","Rec yds"]]],
+  basketball_nba: ["NBA", [...GAME, ["player_points","Points"],["player_rebounds","Rebounds"],["player_assists","Assists"],["player_threes","Threes"],["player_points_rebounds_assists","PRA"],["player_double_double","Double-double"]]],
+  icehockey_nhl: ["NHL", [...GAME, ["player_points","Points"],["player_shots_on_goal","Shots on goal"],["player_goal_scorer_anytime","Anytime goal"]]],
+  basketball_ncaab: ["NCAAB", GAME],
+  americanfootball_ncaaf: ["NCAAF", GAME],
+};
+
+const savedKey = () => { try { return localStorage.getItem("oddsApiKey") || ""; } catch { return ""; } };
+const savedProxy = () => { try { return (JSON.parse(localStorage.getItem("bonusOptSettings") || "{}").proxyUrl || "").trim().replace(/\/$/, ""); } catch { return ""; } };
+const apiBase = () => savedProxy() || (location.port === "8765" ? "/api" : "https://api.the-odds-api.com");
+const apiKey = () => savedKey() || $("apikey").value.trim();
+let left = "?";
+async function api(path, params) {
+  const r = await fetch(`${apiBase()}/v4${path}?` + new URLSearchParams({ ...params, apiKey: apiKey() }));
+  left = r.headers.get("x-requests-remaining") || left;
+  if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 120)}`);
+  return r.json();
+}
+
+async function loadGames() {
+  const sp = $("sport").value;
+  $("market").innerHTML = SPORTS[sp][1].map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  if (!apiKey()) { $("game").innerHTML = `<option value="">paste your API key below first</option>`; $("keyWrap").style.display = ""; return; }
+  const keep = $("game").value;
+  $("game").innerHTML = `<option value="">loading…</option>`;
+  try {
+    const evs = (await api(`/sports/${sp}/events`, { dateFormat: "iso" }))   // free call
+      .filter(e => Date.parse(e.commence_time) > Date.now() - 3*3600e3)
+      .sort((a, b) => Date.parse(a.commence_time) - Date.parse(b.commence_time)).slice(0, 80);
+    $("game").innerHTML = `<option value="">pick a game…</option>` + evs.map(e => {
+      const t = new Date(e.commence_time).toLocaleString([], { weekday:"short", hour:"numeric", minute:"2-digit" });
+      return `<option value="${e.id}">${e.away_team} @ ${e.home_team} · ${t}</option>`;
+    }).join("");
+    if (keep && evs.some(e => e.id === keep)) $("game").value = keep;
+  } catch (e) { $("game").innerHTML = `<option value="">${e.message}</option>`; }
+}
+
+// rows: key -> { book -> {price, oppKey} }
+let rows = {}, opp = {};
+const label = (m, o) => {
+  const pt = o.point === undefined ? "" : (m === "spreads" && o.point > 0 ? " +" : " ") + o.point;
+  return (o.description ? o.description + " " : "") + o.name + pt;
+};
+function oppositeKey(m, o, outs) {
+  let x;
+  if (m === "h2h") x = outs.find(p => p.name !== o.name && !p.description);
+  else if (m === "spreads") x = outs.find(p => p.name !== o.name && p.point === -o.point);
+  else x = outs.find(p => p.description === o.description && p.name !== o.name && p.point === o.point);
+  return x ? label(m, x) : null;
+}
+
+async function loadPrices() {
+  if (!apiKey()) { $("keyWrap").style.display = ""; $("status").textContent = "Paste your Odds API key first."; return; }
+  if (!savedKey()) try { localStorage.setItem("oddsApiKey", apiKey()); } catch {}
+  const sp = $("sport").value, ev = $("game").value, m = $("market").value;
+  if (!ev) { $("status").textContent = "Pick a game first."; return; }
+  $("load").disabled = true; $("status").textContent = "Pulling prices…";
+  try {
+    const data = await api(`/sports/${sp}/events/${ev}/odds`, { markets: m, bookmakers: BOOKS.join(","), oddsFormat: "american" });
+    rows = {}; opp = {};
+    for (const b of data.bookmakers || []) for (const mk of b.markets || []) {
+      if (mk.key !== m) continue;
+      for (const o of mk.outcomes) {
+        const k = label(m, o);
+        (rows[k] ??= {})[b.key] = o.price;
+        const ok = oppositeKey(m, o, mk.outcomes);
+        if (ok) opp[k] = ok;
+      }
+    }
+    const keys = Object.keys(rows).sort();
+    if (!keys.length) throw new Error("No books have this market for that game yet.");
+    $("picks").innerHTML = keys.map(k => `<option value="${k}">`).join("");
+    $("pickCard").style.display = "";
+    $("status").textContent = `${keys.length} options · ${new Set(Object.values(rows).flatMap(Object.keys)).size} books · credits left ${left}`;
+    if (rows[$("pick").value]) show(); else { $("pick").value = ""; $("results").innerHTML = ""; $("pick").focus(); }
+  } catch (e) { $("status").textContent = e.message; }
+  $("load").disabled = false;
+}
+
+function fairProb(k) {
+  const o = opp[k]; if (!o || !rows[o]) return null;
+  const sharp = [], all = [];
+  for (const [b, pr] of Object.entries(rows[k])) {
+    const po = rows[o][b]; if (po === undefined) continue;
+    const a = 1 / amToDec(pr), c = 1 / amToDec(po), p = a / (a + c);
+    all.push(p); if (SHARP.has(b)) sharp.push(p);
+  }
+  const src = sharp.length ? sharp : all;
+  return src.length ? { p: src.reduce((x, y) => x + y, 0) / src.length, src: sharp.length ? "Pinnacle/Novig/Kalshi" : `${all.length} books` } : null;
+}
+
+function show() {
+  const k = $("pick").value; const r = rows[k];
+  if (!r) { $("results").innerHTML = ""; return; }
+  const f = fairProb(k);
+  const list = Object.entries(r).map(([b, pr]) => ({ b, pr, d: netDec(b, pr) })).sort((x, y) => y.d - x.d);
+  const mine = list.filter(x => MINE.has(x.b));
+  const best = mine[0];
+  let html = "";
+  if (best) {
+    const ev = f ? best.d * f.p - 1 : null;
+    html += `<div class="card verdict">Bet it on <b>${NAMES[best.b]}</b> at <b>${fmt(best.pr)}</b>${PCT.has(best.b) ? ` (${(100/amToDec(best.pr)).toFixed(1)}%)` : ""}${best.b === "novig" || best.b === "kalshi" ? `, ${decToAm(best.d)} after fee` : ""}.` +
+      (ev !== null ? ` <span class="${ev >= 0 ? "pos" : "neg"}">${ev >= 0 ? "+" : ""}${(ev*100).toFixed(1)}% vs fair</span>` : "") +
+      (mine[1] ? `<div class="small">Next best of yours: ${NAMES[mine[1].b]} ${fmt(mine[1].pr)}. Also check Courtside and Betr.</div>` : `<div class="small">Also check Courtside and Betr.</div>`) + `</div>`;
+  } else html += `<div class="card">None of your books have this line in the feed. Check the apps, or try a nearby line.</div>`;
+  html += `<div class="card"><b>${k}</b>${f ? ` <span class="small">fair ${decToAm(1/f.p)} (${(f.p*100).toFixed(1)}%, from ${f.src})</span>` : ""}
+    <table><tr><th>Book</th><th>Price</th><th>After fees</th><th>vs fair</th></tr>` +
+    list.map(x => {
+      const ev = f ? x.d * f.p - 1 : null;
+      return `<tr class="${x === best ? "best" : MINE.has(x.b) ? "" : "other"}"><td>${NAMES[x.b] || x.b}${MINE.has(x.b) ? "" : " <span class='small'>(not yours)</span>"}</td>
+        <td>${fmt(x.pr)}${PCT.has(x.b) ? ` <span class="small">${(100/amToDec(x.pr)).toFixed(1)}%</span>` : ""}</td>
+        <td>${decToAm(x.d)}</td><td class="${ev === null ? "" : ev >= 0 ? "pos" : "neg"}">${ev === null ? "–" : (ev*100).toFixed(1) + "%"}</td></tr>`;
+    }).join("") + `</table></div>`;
+  $("results").innerHTML = html;
+}
+
+$("sport").innerHTML = Object.entries(SPORTS).map(([k, [n]]) => `<option value="${k}">${n}</option>`).join("");
+$("sport").onchange = () => { $("pickCard").style.display = "none"; $("results").innerHTML = ""; loadGames(); };
+$("game").onchange = $("market").onchange = () => { $("pickCard").style.display = "none"; $("results").innerHTML = ""; };
+$("load").onclick = loadPrices;
+$("pick").oninput = show;
+if (!savedKey()) $("keyWrap").style.display = "";
+$("apikey").onchange = loadGames;
+loadGames();
+</script>
+</body>
+</html>
