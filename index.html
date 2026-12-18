@@ -35,13 +35,7 @@
   details summary { cursor:pointer; color: var(--muted); font-size: 13px; }
   .small { font-size: 12px; color: var(--muted); }
   .calcout { margin-top:10px; font-size:15px; line-height:1.6; }
-  .leg { border-top:1px solid var(--line); padding:10px 0; display:grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap:8px; align-items:end; }
-  .leg:first-child { border-top:0; }
-  .leg .x { background:#3a2228; color:#ffb4b4; padding:9px; font-size:14px; }
   .btn2 { background:#243049; color:#cfe0ff; font-size:14px; padding:10px; }
-  table.pk { width:100%; border-collapse:collapse; font-size:14px; margin-top:8px; }
-  table.pk td, table.pk th { border-top:1px solid var(--line); padding:6px 4px; text-align:left; }
-  table.pk th { color:var(--muted); font-weight:500; font-size:12px; }
   .bad { color:#f87171; }
 </style>
 </head>
@@ -162,21 +156,6 @@
 
   <div class="small">Uses the promo type and amount set above. Always check both prices in the apps before betting.</div>
 
-  <div class="card" id="pickem">
-    <b>Pick'em EV checker</b> <span class="small">(Betr, Courtside, any all-or-nothing slip) · v3</span>
-    <div class="grid" style="margin-top:10px">
-      <div><label>Payout if all hit (American)</label><input id="pkOdds" value="+500"></div>
-      <div><label>Profit boost %</label><input id="pkBoost" type="number" value="0" min="0" step="5"></div>
-      <div><label>Entry ($)</label><input id="pkStake" type="number" value="30" min="1"></div>
-    </div>
-    <div id="pkLegs" style="margin-top:8px"></div>
-    <div class="row2" style="margin-top:8px">
-      <button class="btn2" id="pkAdd" type="button">+ Add leg</button>
-      <button id="pkCheck" type="button">Check slip</button>
-    </div>
-    <div class="status" id="pkStatus"></div>
-    <div id="pkOut"></div>
-    <div class="small" style="margin-top:6px">Each leg's hit % is the no-vig price from Pinnacle (50%) plus Novig/Kalshi/Polymarket/ProphetX, falling back to all books. About 2 credits per leg. Fantasy-points legs aren't in the odds feed: type your own hit % for those. Legs from the same game can move together, so treat same-game slips as rough.</div>
 </main>
 
 <script>
@@ -253,7 +232,7 @@ function rideEV(mode, stake, d1, pct, p) {
 }
 
 // ---------- settings persistence
-const SAVE_KEYS = ["mode","amount","pct","book","hours","maxHedge","minOdds","maxOdds","proxyUrl","pkOdds","pkBoost","pkStake"];
+const SAVE_KEYS = ["mode","amount","pct","book","hours","maxHedge","minOdds","maxOdds","proxyUrl"];
 function load() {
   try {
     $("apikey").value = localStorage.getItem("oddsApiKey") || "";
@@ -483,170 +462,6 @@ function calc() {
 $("scan").addEventListener("click", scan);
 load();
 
-// ---------- pick'em EV checker
-const PK_BOOKS = ["pinnacle","novig","kalshi","polymarket","prophetx","fanduel","draftkings","williamhill_us","betmgm","fanatics"];
-const PK_SHARP = ["novig","kalshi","polymarket","prophetx"];
-const PK_SPORTS = {basketball_nba:"NBA", americanfootball_nfl:"NFL", icehockey_nhl:"NHL", basketball_ncaab:"NCAAB"};
-const PK_STATS = {
-  basketball_nba: [["player_points","Points"],["player_rebounds","Rebounds"],["player_assists","Assists"],["player_threes","3PT made"],
-    ["player_points_rebounds_assists","Pts+Reb+Ast"],["player_points_rebounds","Pts+Reb"],["player_points_assists","Pts+Ast"],
-    ["player_rebounds_assists","Reb+Ast"],["player_blocks","Blocks"],["player_steals","Steals"],["player_turnovers","Turnovers"],["manual","Other (type hit %)"]],
-  americanfootball_nfl: [["player_pass_yds","Pass yds"],["player_pass_attempts","Pass attempts"],["player_pass_completions","Completions"],
-    ["player_pass_tds","Pass TDs"],["player_rush_yds","Rush yds"],["player_rush_attempts","Rush attempts"],["player_reception_yds","Rec yds"],
-    ["player_receptions","Receptions"],["manual","Other (type hit %)"]],
-  icehockey_nhl: [["player_points","Points"],["player_shots_on_goal","Shots on goal"],["player_assists","Assists"],["player_blocked_shots","Blocked shots"],["manual","Other (type hit %)"]],
-  basketball_ncaab: [["player_points","Points"],["player_rebounds","Rebounds"],["player_assists","Assists"],["player_threes","3PT made"],
-    ["player_points_rebounds_assists","Pts+Reb+Ast"],["manual","Other (type hit %)"]],
-};
-const ALT_OK = new Set(["player_points","player_rebounds","player_assists","player_threes","player_points_rebounds_assists",
-  "player_points_rebounds","player_points_assists","player_rebounds_assists","player_pass_yds","player_rush_yds",
-  "player_reception_yds","player_receptions","player_shots_on_goal","player_blocks","player_steals"]);
-const pkEvents = {};
-
-function apiBase() {
-  const proxy = ($("proxyUrl").value || "").trim().replace(/\/$/, "");
-  return proxy || (location.port === "8765" ? "/api" : "https://api.the-odds-api.com");
-}
-async function apiJson(path, params) {
-  const key = $("apikey").value.trim();
-  if (!key) throw new Error("Open Settings above and paste your Odds API key first.");
-  const r = await fetch(`${apiBase()}/v4${path}?` + new URLSearchParams({ ...params, apiKey: key }));
-  const used = parseInt(r.headers.get("x-requests-last") || "0", 10) || 0;
-  const left = r.headers.get("x-requests-remaining") || "?";
-  if (!r.ok) { const e = new Error(`${r.status} ${(await r.text()).slice(0,120)}`); e.status = r.status; throw e; }
-  return { data: await r.json(), used, left };
-}
-async function loadEvents(sport) {
-  if (pkEvents[sport]) return pkEvents[sport];
-  const { data } = await apiJson(`/sports/${sport}/events`, { dateFormat: "iso" });   // free call
-  const now = Date.now();
-  pkEvents[sport] = data.filter(e => Date.parse(e.commence_time) > now - 3*3600e3 && Date.parse(e.commence_time) < now + 4*86400e3)
-    .sort((a, b) => Date.parse(a.commence_time) - Date.parse(b.commence_time));
-  return pkEvents[sport];
-}
-function nameTokens(s) { return (s || "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(t => t && !["jr","sr","ii","iii","iv"].includes(t)); }
-function samePlayer(a, b) {
-  const x = nameTokens(a), y = nameTokens(b);
-  if (!x.length || !y.length) return false;
-  if (x[x.length-1] !== y[y.length-1]) return false;
-  return x.length === 1 || x[0][0] === y[0][0];   // "Giddey" alone matches on last name
-}
-
-function addLeg(pre = {}) {
-  const d = document.createElement("div");
-  d.className = "leg";
-  d.innerHTML = `
-    <div><label>Sport</label><select class="sp">${Object.entries(PK_SPORTS).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select></div>
-    <div style="grid-column: span 2"><label>Game</label><select class="ev"><option value="">pick a game…</option></select></div>
-    <div><label>Player</label><input class="pl" placeholder="Jamal Murray"></div>
-    <div><label>Stat</label><select class="st"></select></div>
-    <div><label>Side</label><select class="sd"><option>Over</option><option>Under</option></select></div>
-    <div><label>Line</label><input class="ln" placeholder="24.5"></div>
-    <div><label>Your hit % (optional)</label><input class="mp" placeholder="auto"></div>
-    <div><button class="x" type="button">Remove</button></div>`;
-  $("pkLegs").appendChild(d);
-  const sp = d.querySelector(".sp"), ev = d.querySelector(".ev"), st = d.querySelector(".st");
-  const fill = async () => {
-    st.innerHTML = PK_STATS[sp.value].map(([k,v]) => `<option value="${k}">${v}</option>`).join("");
-    ev.innerHTML = `<option value="">loading…</option>`;
-    try {
-      const evs = await loadEvents(sp.value);
-      ev.innerHTML = `<option value="">pick a game…</option>` + evs.map(e => {
-        const t = new Date(e.commence_time).toLocaleString([], { weekday:"short", hour:"numeric", minute:"2-digit" });
-        return `<option value="${e.id}">${e.away_team} @ ${e.home_team} · ${t}</option>`;
-      }).join("");
-    } catch (e) { ev.innerHTML = `<option value="">${e.message}</option>`; }
-  };
-  sp.addEventListener("change", fill);
-  ev.addEventListener("focus", () => { if (ev.options.length <= 1) fill(); });   // retry if the key was added later
-  d.querySelector(".x").addEventListener("click", () => d.remove());
-  if (pre.sport) sp.value = pre.sport;
-  fill();
-}
-
-function legFair(data, leg) {
-  const two = {}, same = [], opp = [];
-  let nearest = null;
-  for (const b of data.bookmakers || []) {
-    const outs = [];
-    for (const m of b.markets) for (const o of m.outcomes) if (samePlayer(leg.player, o.description)) outs.push(o);
-    const at = outs.filter(o => o.point === leg.line);
-    const s = at.find(o => o.name === leg.side), c = at.find(o => o.name !== leg.side);
-    if (s && c) {
-      const a = 1/amToDec(s.price), z = 1/amToDec(c.price);
-      two[b.key] = a / (a + z);
-    } else if (s) same.push(1/amToDec(s.price));
-    else if (c) opp.push(1/amToDec(c.price));      // alt lines usually only list the Over
-    for (const o of outs) if (o.point != null && (nearest == null || Math.abs(o.point - leg.line) < Math.abs(nearest - leg.line))) nearest = o.point;
-  }
-  const avg = a => a.reduce((x, y) => x + y, 0) / a.length;
-  const sharp = PK_SHARP.filter(k => k in two).map(k => two[k]);
-  if ("pinnacle" in two) {
-    const p = sharp.length ? 0.5 * two.pinnacle + 0.5 * avg(sharp) : two.pinnacle;
-    return { p, src: sharp.length ? "Pinnacle + sharp" : "Pinnacle" };
-  }
-  if (sharp.length) return { p: avg(sharp), src: "Sharp books" };
-  const all = Object.values(two);
-  if (all.length) return { p: avg(all), src: `${all.length}-book avg` };
-  // one-sided prices: strip roughly 5% vig
-  if (same.length) return { p: Math.min(0.97, avg(same) / 1.05), src: `alt line, est. (${same.length} book${same.length > 1 ? "s" : ""})` };
-  if (opp.length) return { p: Math.max(0.03, 1 - avg(opp) / 1.05), src: `from the ${leg.side === "Under" ? "Over" : "Under"} price, est.` };
-  if (nearest == null) return { p: null, src: "player/stat not listed" };
-  return { p: null, src: `books have ${nearest}, not ${leg.line}` };
-}
-
-async function checkSlip() {
-  const rows = [...$("pkLegs").querySelectorAll(".leg")];
-  if (rows.length < 2) { $("pkStatus").textContent = "Add at least 2 legs."; return; }
-  save();
-  $("pkCheck").disabled = true; $("pkOut").innerHTML = "";
-  let used = 0, left = "?";
-  const legs = [];
-  for (const [i, r] of rows.entries()) {
-    const leg = { sport: r.querySelector(".sp").value, event: r.querySelector(".ev").value, player: r.querySelector(".pl").value.trim(),
-      stat: r.querySelector(".st").value, side: r.querySelector(".sd").value, line: parseFloat(r.querySelector(".ln").value),
-      manual: parseFloat(r.querySelector(".mp").value) };
-    const statName = r.querySelector(".st").selectedOptions[0]?.text || leg.stat;
-    leg.label = `${leg.player || "Leg " + (i+1)} ${leg.side[0]}${isNaN(leg.line) ? "" : leg.line} ${statName}`;
-    if (!isNaN(leg.manual)) { leg.p = leg.manual / 100; leg.src = "your %"; legs.push(leg); continue; }
-    if (leg.stat === "manual" || !leg.event || !leg.player || isNaN(leg.line)) {
-      leg.p = null; leg.src = leg.stat === "manual" ? "type your hit %" : "fill in game, player and line"; legs.push(leg); continue;
-    }
-    $("pkStatus").textContent = `Checking ${leg.label}…`;
-    const markets = ALT_OK.has(leg.stat) ? [leg.stat, leg.stat + "_alternate"] : [leg.stat];
-    try {
-      let res;
-      try { res = await apiJson(`/sports/${leg.sport}/events/${leg.event}/odds`, { markets: markets.join(","), bookmakers: PK_BOOKS.join(","), oddsFormat: "american" }); }
-      catch (e) { if (e.status === 422 && markets.length > 1) res = await apiJson(`/sports/${leg.sport}/events/${leg.event}/odds`, { markets: leg.stat, bookmakers: PK_BOOKS.join(","), oddsFormat: "american" }); else throw e; }
-      used += res.used; left = res.left;
-      Object.assign(leg, legFair(res.data, leg));
-    } catch (e) { leg.p = null; leg.src = e.message; }
-    legs.push(leg);
-  }
-  const dec = amToDec($("pkOdds").value), boost = parseFloat($("pkBoost").value) || 0, stake = parseFloat($("pkStake").value) || 0;
-  const decB = 1 + (dec - 1) * (1 + boost/100), n = legs.length, be = Math.pow(1/decB, 1/n);
-  const known = legs.filter(l => l.p != null);
-  let html = `<table class="pk"><tr><th>Leg</th><th>Hit %</th><th>Source</th></tr>`;
-  const weakest = known.length ? known.reduce((a, b) => (b.p < a.p ? b : a)) : null;
-  for (const l of legs) html += `<tr><td>${l.label}</td><td class="${l.p != null && l.p < be ? "bad" : ""}">${l.p != null ? (l.p*100).toFixed(1) + "%" : "—"}</td><td class="small">${l.src}</td></tr>`;
-  html += `</table>`;
-  let verdict;
-  if (known.length < n) verdict = `<b style="color:var(--warn)">Missing ${n - known.length} leg(s).</b> Type a hit % for them to get the slip's EV.`;
-  else {
-    const pAll = known.reduce((a, l) => a * l.p, 1), ev = pAll * stake * decB - stake;
-    const good = ev > 0;
-    verdict = `<b style="color:${good ? "var(--good)" : "#f87171"}">${good ? "+EV slip" : "-EV slip"}: ${ev >= 0 ? "+" : ""}${money(ev)} (${(ev/stake*100).toFixed(1)}%)</b><br>
-      Hits all ${n}: ${(pAll*100).toFixed(1)}% · pays ${money(stake*decB)} (${decToAm(decB)}${boost ? `, boosted from ${fmtAm($("pkOdds").value)}` : ""})<br>
-      Each leg needs about <b>${(be*100).toFixed(1)}%</b> to break even.` +
-      (weakest && weakest.p < be ? `<br>Weakest leg: <b style="color:#f87171">${weakest.label}</b> at ${(weakest.p*100).toFixed(1)}%. Swap it for one above ${(be*100).toFixed(0)}%.` : "");
-  }
-  $("pkOut").innerHTML = `<div class="card verdict" style="margin-top:10px">${verdict}</div>` + html;
-  $("pkStatus").textContent = used ? `Credits used: ${used} · remaining: ${left}` : "";
-  $("pkCheck").disabled = false;
-}
-$("pkAdd").addEventListener("click", () => addLeg());
-$("pkCheck").addEventListener("click", checkSlip);
-addLeg(); addLeg();
 
 </script>
 </body>
